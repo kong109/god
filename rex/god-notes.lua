@@ -1,5 +1,6 @@
 -- Load from Rex init.lua with require("god-notes").
 local terminal = "com.superlogical.terminal"
+local label = "god-notes"
 
 local function directory(id)
   local args = { block_id = id }
@@ -24,30 +25,59 @@ local function window_for(id)
   for _, window in ipairs(view.windows) do
     for _, layer in ipairs(window.layers) do
       for _, block in ipairs(layer.blocks) do
-        if block.block_id == id then return window.window_id end
+        if block.block_id == id then return window end
       end
     end
   end
   error("Select a terminal pane to open notes")
 end
 
+-- Older versions could leave several floats. Prefer the one in focus,
+-- then the frontmost visible one, without closing anyone's drafts.
+local function notes_layer(window, id)
+  local candidate
+  for _, layer in ipairs(window.layers) do
+    if layer.kind == "floating" then
+      for _, block in ipairs(layer.blocks) do
+        if block.label == label then
+          if block.block_id == id then return layer end
+          if not candidate or layer.state ~= "minimized" then candidate = layer end
+        end
+      end
+    end
+  end
+  return candidate
+end
+
 rex.action{
   name = "god_notes",
-  title = "Open Directory Notes",
+  title = "Toggle Directory Notes",
   category = "God",
   keywords = "god notes notebook",
   run = function(ctx)
     local id = ctx.block_id
     local window = window_for(id)
+    local existing = notes_layer(window, id)
+    if existing then
+      local restore = existing.state == "minimized"
+      local result, err = rex.session.set_layer_state{
+        layer_id = existing.layer_id,
+        state = restore and "normal" or "minimized",
+        focus = restore,
+      }
+      if not result then error(err) end
+      return result
+    end
+
     local cwd = directory(id)
     if not cwd or cwd == "" then error("Can't determine the pane's working directory") end
     local layer, err = rex.session.new_layer{
-      window_id = window,
+      window_id = window.window_id,
       bounds = { 0.05, 0.05, 0.9, 0.9 },
       focus = true,
       layout = { block = {
         flavor = terminal .. ".shell",
-        label = "god-notes",
+        label = label,
         options = { cwd = cwd, command = { "sh", "-c", 'exec "$HOME/.local/bin/god-notes"' } },
       } },
     }

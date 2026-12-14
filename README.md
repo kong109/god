@@ -54,7 +54,9 @@ require("god-notes")
 rex.bind("shift+cmd+j", "god_notes")
 ```
 
-Run `rex config check && rex config reload`. Press **⇧⌘J** or select **Open Directory Notes** in the command palette. The float starts in the invoking terminal's directory. The action runs the installed binary directly and does not need an interactive shell.
+Run `rex config check && rex config reload`. Press **⇧⌘J** or select **Toggle Directory Notes** in the command palette. The first press opens notes in the invoking terminal's directory. Press again to minimize the pane, then again to restore it with focus. Each tab has its own pane. Your draft and cursor stay where you left them.
+
+To switch directories in the same tab, quit with **q** from the notes list, then open notes from the new directory.
 
 ## Storage
 
