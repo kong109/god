@@ -1,0 +1,15 @@
+function run() {
+  ObjC.import('AppKit')
+  const bundle = $.NSBundle.bundleWithPath('/Applications/Rex.app/Contents/Resources/SuperBlockIcons_SuperBlockIcons.bundle')
+  const result = {}
+  for (const name of ['codex', 'claude', 'pi', 'omp', 'opencode', 'agy']) {
+    const glyph = bundle.imageForResource('block-glyph-' + (name === 'agy' ? 'antigravity' : name))
+    if (glyph.isNil()) continue
+    const data = $.NSMutableData.dataWithLength(1600)
+    const context = $.CGBitmapContextCreate(data.mutableBytes, 40, 40, 8, 40, null, $.kCGImageAlphaOnly)
+    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithCGContextFlipped(context, false))
+    glyph.drawInRect($.NSMakeRect(0, 0, 40, 40))
+    result[name] = ObjC.unwrap(data.base64EncodedStringWithOptions(0))
+  }
+  return JSON.stringify(result)
+}

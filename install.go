@@ -201,11 +201,38 @@ func install() error {
 			return err
 		}
 	}
-	for _, d := range []string{".agents/skills", ".claude/skills", ".pi/agent/skills", ".omp/agent/skills", ".gemini/skills", ".config/opencode/skills"} {
+	if err = put(join(home, ".config", "opencode", "commands", "god.md"), asset("assets/opencode-command.md")); err != nil {
+		return err
+	}
+	// Pi discovers shared skills itself. Retire only exact installer copies,
+	// leaving locally customized skills intact.
+	for name, src := range map[string]string{"god": "assets/god/SKILL.md", "god-send": "assets/SKILL.md"} {
+		path := join(home, ".pi", "agent", "skills", name, "SKILL.md")
+		if data, err := os.ReadFile(path); err == nil && string(data) == asset(src) {
+			if err = os.Remove(path); err != nil {
+				return err
+			}
+			_ = os.Remove(filepath.Dir(path))
+		}
+	}
+	for _, d := range []string{".agents/skills", ".claude/skills", ".omp/agent/skills", ".gemini/skills", ".config/opencode/skills"} {
+		skill := asset("assets/god/SKILL.md")
+		switch d {
+		case ".claude/skills":
+			skill += "\nFor this Claude invocation append `--agent claude ${CLAUDE_SESSION_ID}` to the command. The user's arguments are `$ARGUMENTS`.\n"
+		case ".gemini/skills":
+			skill += "\nAppend `--harness agy` to the command.\n"
+		case ".config/opencode/skills":
+			skill += "\nAppend `--harness opencode` to the command.\n"
+		}
+		if err = put(join(home, d, "god", "SKILL.md"), skill); err != nil {
+			return err
+		}
 		if err = put(join(home, d, "god-send", "SKILL.md"), asset("assets/SKILL.md")); err != nil {
 			return err
 		}
 	}
+	cacheArtwork()
 	fmt.Println("Installed standalone adapters on", cfg.Local.Name)
 	return nil
 }

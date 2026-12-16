@@ -32,7 +32,9 @@ type entry struct {
 	Complete                bool
 	Revision                int
 	// Current tracks a replacement pane without rewriting capture history.
-	Current string
+	Current      string
+	Summary      string `json:",omitempty"`
+	SummaryState string `json:",omitempty"`
 }
 
 func (e entry) pane() string {
@@ -53,6 +55,8 @@ type journal struct {
 	Entries []entry
 	Pending []pending
 	Paused  bool
+	Active  map[string]actor     `json:",omitempty"`
+	Ignored map[string]ignoreSet `json:",omitempty"`
 }
 
 func uid() string {
@@ -141,9 +145,15 @@ func (j *journal) find(id string) *entry {
 	}
 	return nil
 }
-func (j *journal) receive(e entry, parentThread string) {
+func (j *journal) receive(e entry, parentThread string) string {
+	if parentThread == "" && e.AtPlace.Block != "" {
+		if j.Active == nil {
+			j.Active = map[string]actor{}
+		}
+		j.Active[e.AtPlace.Block] = e.actor()
+	}
 	if j.Paused {
-		return
+		return ""
 	}
 	for i, p := range j.Pending {
 		if p.Block == e.AtPlace.Block && p.Digest == digest(e.Text) && time.Now().Before(p.Until) {
@@ -161,8 +171,8 @@ func (j *journal) receive(e entry, parentThread string) {
 			}
 		}
 	}
-	if j.find(e.ID) != nil {
-		return
+	if j.suppress(e, parentThread) || isControl(e) || j.find(e.ID) != nil {
+		return ""
 	}
 	// A resumed thread may occupy a replacement pane.
 	for i, prev := range j.Entries {
@@ -171,6 +181,7 @@ func (j *journal) receive(e entry, parentThread string) {
 		}
 	}
 	j.Entries = append(j.Entries, e)
+	return e.ID
 }
 func (j *journal) change(e entry) error {
 	old := j.find(e.ID)

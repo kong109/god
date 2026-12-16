@@ -107,11 +107,15 @@ type request struct {
 	Remove                            map[string]int
 	Prune                             bool
 	Relay                             bool
+	Enable                            bool
+	Known                             ignoreSet `json:",omitempty"`
 }
 type response struct {
 	Error    string
 	Data     snapshot
 	Host, ID string
+	Known    ignoreSet `json:",omitempty"`
+	Removed  int
 }
 
 func call(host string, req request) (response, error) {
@@ -167,6 +171,20 @@ func handle(q request) (response, error) {
 		return r, errors.New("wrong destination host")
 	}
 	switch q.Op {
+	case "ignore":
+		if !fingerprint.MatchString(q.ID) {
+			return r, errors.New("invalid ignore key")
+		}
+		for key, value := range q.Known {
+			if !value || !fingerprint.MatchString(key) {
+				return r, errors.New("invalid ignore set")
+			}
+		}
+		err := updateBook(func(j *journal) error {
+			r.Known, r.Removed = j.applyIgnore(q.ID, q.Enable, q.Known)
+			return nil
+		})
+		return r, err
 	case "ping":
 		return r, nil
 	case "read":
@@ -182,6 +200,9 @@ func handle(q request) (response, error) {
 		e.At = time.Now().UTC()
 		r.ID = e.ID
 		return r, updateBook(func(j *journal) error {
+			if e.Parent != "" && j.find(e.Parent) == nil {
+				return errors.New("parent no longer available")
+			}
 			j.Entries = append(j.Entries, e)
 			return nil
 		})

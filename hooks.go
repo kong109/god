@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var icons = map[string]string{"codex": "⬡", "claude": "✳", "agy": "⋂", "opencode": "▣", "pi": "π", "omp": "⌥", "?": "?"}
@@ -53,7 +54,7 @@ func decodePrompt(h string, v map[string]any, loc location) (entry, string) {
 	return e, parent
 }
 func record(h string, input io.Reader) error {
-	if icons[h] == "" || h == "?" || os.Getenv("REX_BLOCK") == "" {
+	if os.Getenv("GOD_SUMMARIZER") != "" || icons[h] == "" || h == "?" || os.Getenv("REX_BLOCK") == "" {
 		return nil
 	}
 	var v map[string]any
@@ -68,7 +69,15 @@ func record(h string, input io.Reader) error {
 	if e.ID == "" {
 		return nil
 	}
-	return updateBook(func(j *journal) error { j.receive(e, parent); return nil })
+	if p, err := readPreferences(); err == nil && p.Summaries && utf8.RuneCountInString(e.Text) >= p.MinChars {
+		e.SummaryState = "pending"
+	}
+	var id string
+	err = updateBook(func(j *journal) error { id = j.receive(e, parent); return nil })
+	if err == nil && id != "" && e.SummaryState == "pending" {
+		startWorker()
+	}
+	return err
 }
 
 func deliver(args []string) error {

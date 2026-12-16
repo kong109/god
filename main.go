@@ -30,6 +30,10 @@ god-notes directory            Open the original directory notebook
 god-notes here                 List prompt IDs in the invoking pane
 god-notes send ID HOST BLOCK   Read the prompt from stdin and submit via Rex
 god-notes complete|reopen ID [HOST]
+god-notes ignore [on|off|status]   Toggle capture exclusion for this agent tree
+god-notes auth [status|login|device]   Manage this host's Codex login
+god-notes config [--summaries=true|false] [--model NAME] [--effort LEVEL] [--min-chars N]
+god-notes summaries retry|backfill    Retry failed or summarize all unsummarized prompts
 god-notes pause|unpause        Turn local prompt capture off or on
 god-notes doctor               Check the enrolled hosts
 god-notes install              Install the Rex action and independent adapters`
@@ -48,6 +52,19 @@ func run(args []string) error {
 		args = args[1:]
 	}
 	switch cmd {
+	case "auth":
+		return auth(args)
+	case "config":
+		return configure(args)
+	case "summary-worker":
+		return summaryWorker()
+	case "summaries":
+		if len(args) != 1 || (args[0] != "retry" && args[0] != "backfill") {
+			return errors.New(usage)
+		}
+		return queueSummaries(args[0] == "backfill")
+	case "ignore":
+		return ignore(args)
 	case "install":
 		return install()
 	case "origin":

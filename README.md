@@ -28,6 +28,7 @@ The left icon identifies the sender. Blank means you and **?** means unknown. Th
 | **c** | Complete or reopen just this entry |
 | **s** | Correct a prompt's sender with **m** for me, **u** for unknown or **p** to select a parent prompt and press **Enter** |
 | **Enter** | Jump to the pane. From Global, offer recovery if it closed |
+| **Space** | See details or return to the Codex summary |
 | **i** | Show IDs, host, directory and full timestamp |
 | **d** | Review the selected entry and its descendants for deletion. **y** confirms, **Esc** keeps them |
 | **x / D** | Review missing directories, then review all eligible branches for pruning |
@@ -63,7 +64,7 @@ function /god() { "$HOME/.local/bin/god-notes" "$@"; }
 Set-Alias /god "$HOME/.local/bin/god-notes.exe"
 ```
 
-Installation adds two Rex actions, the keyboard shortcut, the `god-send` skill and six adapters. It merges hooks with existing settings. Check the new **UserPromptSubmit** command in Codex's `/hooks` review before trusting it. Start fresh harness sessions to load the adapters. Run `god-notes install` again after updating the binary or changing harness versions.
+Installation adds two Rex actions, the keyboard shortcut, the `god` and `god-send` skills and six adapters. It merges hooks with existing settings. Check the new **UserPromptSubmit** command in Codex's `/hooks` review before trusting it. Start fresh harness sessions to load the adapters. Run `god-notes install` again after updating the binary or changing harness versions.
 
 | Harness | Adapter |
 | --- | --- |
@@ -74,6 +75,42 @@ Installation adds two Rex actions, the keyboard shortcut, the `god-send` skill a
 | OpenCode | `~/.config/opencode/plugins/god-notes.js` |
 
 Capture requires a Rex block in the hook environment. For OpenCode v2, launch with `opencode --standalone` for a server tied to the invoking pane. A shared or detached server may lack the right pane identity. Only new submissions exposed by harness hooks are captured. A native subagent that emits no input event cannot be traced through that hook.
+
+## Ignore an agent
+
+In Claude Code, Antigravity, Pi, OMP or OpenCode use `/god ignore`. In Codex CLI, type `$god ignore` and select the **god** skill. In a Rex shell, use `/god ignore` or `god-notes ignore`. Reload the harness after installing new skills.
+
+| Command | Result |
+| --- | --- |
+| `ignore` | Toggle the current conversation and print the resulting state |
+| `ignore status` | Report the state without changing anything |
+| `ignore on` | Delete the conversation's dashboard history, linked subagent conversations and their annotations. Suppress subsequent capture |
+| `ignore off` | Resume future capture. Previously deleted rows stay deleted |
+
+Ignoring an agent is a destructive action. It leaves standalone notes, other conversations in the same pane, files and native agent transcripts alone. It cannot recall data already sent to a model. A child ignored through its parent stays ignored until the parent's rule is lifted. Independent rules remain in effect.
+
+The CLI uses a supplied harness and conversation ID, the current Codex thread, or the latest top-level identity recorded by the hook in this Rex pane. With no identity it refuses the request. A bare toggle should be issued once. Use an explicit state when retrying after a host connection failure. Offline hosts cannot apply the change until you retry. Linked delegates are identified through tracked sends and harness parent metadata. An unrelated-looking terminal paste has no traceable parent.
+
+Ignore rules store fingerprints of the host, harness and conversation and of removed node IDs. Enrolled hosts exchange these fingerprints to find further descendants. A new conversation in the same block gets its own state.
+
+## Codex summaries
+
+Each receiving host uses its own Codex CLI login. Use `/god auth status` to check it, `/god auth login` to sign in locally or `/god auth device` for a device flow. These commands use the existing Codex login on that host. The dashboard stores no login credentials.
+
+Run `/god config` to see the local file path and values. To enable automatic summaries for new prompts, run this on each participating machine, replacing the model with one available to your account.
+
+```sh
+/god config --summaries=true --model MODEL_NAME --effort low --min-chars 120
+/god config --summaries=false
+```
+
+Automatic summaries start disabled on a fresh installation. The empty model name uses the Codex CLI default. The default effort is low. The optional minimum length lets short prompts stay verbatim. An enabled host sends eligible original prompt text to its Codex service. This uses the account's allowance. Notes and ignored prompts are excluded. To process historical entries explicitly, run `/god summaries backfill`. Use `/god summaries retry` for failed entries.
+
+**Space** toggles between a concise summary and the full prompt. Navigation resets the preview to the summary. The original stays available while the background worker runs and if summarization fails. The worker passes prompt text as JSON over stdin, starts a read-only ephemeral Codex run in a temporary directory with shell, hooks, plugins, apps, web search and delegation disabled, and accepts only a structured short answer. It never evaluates the answer. Deleting an entry while its summary is running prevents the result from restoring it.
+
+## Rex logos
+
+On macOS the installer reads the six logo masks from the installed Rex application into `icons.json` in the dashboard data directory. To use the same artwork on other hosts, copy that file into their dashboard data directories. The dashboard renders the logos with Kitty graphics and falls back to colored symbols when artwork is unavailable. No other dashboard is required.
 
 ## Tracked handoffs
 

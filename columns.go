@@ -10,11 +10,14 @@ import (
 )
 
 var brand = map[string]tcell.Color{
-	"codex": tcell.GetColor("#39d8a1"), "agy": tcell.GetColor("#5b9cff"), "claude": tcell.GetColor("#e89970"),
-	"pi": tcell.GetColor("#96bbb5"), "omp": tcell.GetColor("#fa7755"), "opencode": tcell.GetColor("#829aff"), "?": amber,
+	"codex": tcell.GetColor("#10a37f"), "agy": tcell.GetColor("#3186ff"), "claude": tcell.GetColor("#d97757"),
+	"pi": tcell.GetColor("#96bbb5"), "omp": tcell.GetColor("#e05735"), "opencode": tcell.GetColor("#608dff"), "?": amber,
 }
 
-func mark(s tcell.Screen, x, y int, kind string, dim bool) {
+func (d *desk) mark(s tcell.Screen, x, y int, kind string, dim bool) {
+	if d.art.place(kind, x, y, dim) {
+		return
+	}
 	color := brand[kind]
 	if dim {
 		color = muted
@@ -69,7 +72,7 @@ func (d *desk) drawColumn(s tcell.Screen, c column, x, width, rows int, focus bo
 			status = "✓"
 		}
 		printAt(s, x+1, y, 2, color, status)
-		mark(s, x+3, y, e.Sender, dim)
+		d.mark(s, x+3, y, e.Sender, dim)
 		stamp := e.At.Local().Format("01/02 15:04:05")
 		if width < 23 {
 			stamp = e.At.Local().Format("01/02 15:04")
@@ -78,7 +81,7 @@ func (d *desk) drawColumn(s tcell.Screen, c column, x, width, rows int, focus bo
 		if e.Harness == "" {
 			printAt(s, x+6+len(stamp), y, 2, color, "✎")
 		} else {
-			mark(s, x+6+len(stamp), y, e.Harness, dim)
+			d.mark(s, x+6+len(stamp), y, e.Harness, dim)
 		}
 	}
 	if len(c.rows) == 0 {
@@ -127,7 +130,7 @@ func (d *desk) Draw(s tcell.Screen) {
 		return
 	}
 	if d.mode == showHelp {
-		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k  older/newer     h/l  parent/child", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n new note    m annotate    e edit note", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "⬡ Codex  ✳ Claude  ⋂ agy  π Pi  ⌥ OMP  ▣ OpenCode", "Press any key to return"}
+		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k  older/newer     h/l  parent/child", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n new note    m annotate    e edit note", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "Space  See details / Codex summary", "Press any key to return"}
 		for i, line := range help {
 			printAt(s, 2, i+1, w-3, ink, line)
 		}
@@ -164,6 +167,18 @@ func (d *desk) Draw(s tcell.Screen) {
 			heading += " · " + e.Harness
 		}
 	}
+	if d.mode == browse && e.Harness != "" {
+		switch {
+		case e.Summary != "" && d.originalID == e.ID:
+			heading = "ORIGINAL · " + heading
+		case e.Summary != "":
+			heading = "SUMMARY · " + heading
+		case e.SummaryState == "pending":
+			heading += " · summarizing"
+		case e.SummaryState == "failed":
+			heading += " · original (summary unavailable)"
+		}
+	}
 	printAt(s, x, 2, w-x-1, mint, "[::b]"+heading)
 	if e.ID == "" && d.mode == browse {
 		printAt(s, x, 4, w-x, muted, "n  Write a note")
@@ -195,6 +210,13 @@ func (d *desk) Draw(s tcell.Screen) {
 		hint = "j/k move  h/l branch  n note  ? help"
 	}
 	sub := "t tab   p pane   g global   a sender   b branch mode   v directory   x prune"
+	if e.Summary != "" {
+		label := "See details"
+		if d.originalID == e.ID {
+			label = "Show summary"
+		}
+		hint = "Space " + label + "   j/k move   h/l branch   m attach   c complete   ? help"
+	}
 	if d.scope == legacyScope {
 		hint = "n copy to tab   m attach to prior selection   t back"
 		sub = "Original directory notebook · /god directory to edit"

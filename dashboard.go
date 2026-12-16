@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,10 +37,12 @@ func (c column) selected() entry {
 
 type desk struct {
 	*tview.Box
+	art                *artwork
 	app                *tview.Application
 	editor             *tview.TextArea
 	here               location
 	version            int
+	originalID         string
 	gathered, incoming bool
 	legacyPath         []string
 	legacyScopeFrom    scope
@@ -74,6 +77,10 @@ func dashboard() error {
 		here.Dir = dir
 	}
 	d := &desk{Box: tview.NewBox(), app: tview.NewApplication(), here: here}
+	if d.art = loadArtwork(); d.art != nil {
+		d.app.SetAfterDrawFunc(d.art.paint)
+		defer func() { fmt.Fprint(os.Stdout, d.art.render(true)) }()
+	}
 	d.editor = tview.NewTextArea().SetTextStyle(tcell.StyleDefault.Foreground(ink).Background(base)).SetPlaceholder("Write a note…")
 	d.editor.SetBackgroundColor(base)
 	d.data, err = snapshotHere()
@@ -266,10 +273,20 @@ func (d *desk) rebuild() {
 		}
 	}
 	if d.mode == browse {
-		if d.editor.GetText() != d.current().Text {
-			d.editor.SetText(d.current().Text, false)
+		if d.originalID != d.current().ID {
+			d.originalID = ""
+		}
+		if d.editor.GetText() != d.preview() {
+			d.editor.SetText(d.preview(), false)
 		}
 	}
+}
+func (d *desk) preview() string {
+	e := d.current()
+	if e.Summary != "" && e.ID != d.originalID {
+		return e.Summary
+	}
+	return e.Text
 }
 func (d *desk) current() entry {
 	if len(d.path) == 0 {
@@ -302,7 +319,7 @@ func (d *desk) begin(e entry) {
 func (d *desk) back() {
 	d.mode = browse
 	d.editor.Blur()
-	d.editor.SetText(d.current().Text, false)
+	d.editor.SetText(d.preview(), false)
 	d.pending = nil
 }
 func (d *desk) change(e entry) bool {
@@ -532,6 +549,13 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		d.mode = browse
 	case browse:
 		switch {
+		case c == ' ' && e.Summary != "":
+			if d.originalID == e.ID {
+				d.originalID = ""
+			} else {
+				d.originalID = e.ID
+			}
+			d.rebuild()
 		case c == 'i' && e.ID != "":
 			d.mode = showInfo
 		case c == '?':
