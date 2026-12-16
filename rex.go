@@ -67,6 +67,10 @@ func rexCall(route string, input []byte, result any, args ...string) error {
 	if result == nil {
 		return nil
 	}
+	if text, ok := result.(*string); ok {
+		*text = string(b)
+		return nil
+	}
 	return json.Unmarshal(b, result)
 }
 func rex(out any, args ...string) error { return rexCall("", nil, out, args...) }

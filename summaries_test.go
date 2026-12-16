@@ -42,7 +42,9 @@ func TestSummaryBoundary(t *testing.T) {
 func TestDetailsToggle(t *testing.T) {
 	e := fixture("codex", "a", "one", "")
 	e.Summary = "Short version"
-	d := desk{editor: tview.NewTextArea(), here: e.AtPlace, data: snapshot{Entries: []entry{e, fixture("pi", "b", "two", "")}}}
+	other := fixture("pi", "b", "two", "")
+	other.Summary = "Another summary"
+	d := desk{editor: tview.NewTextArea(), here: e.AtPlace, data: snapshot{Entries: []entry{e, fixture("agy", "c", "pending", ""), other}}}
 	d.rebuild()
 	if d.editor.GetText() != e.Summary {
 		t.Fatal("summary not displayed")
@@ -52,9 +54,18 @@ func TestDetailsToggle(t *testing.T) {
 		t.Fatal("missing original")
 	}
 	d.move(1)
-	d.move(-1)
+	d.move(1)
+	d.reset(globalScope)
+	if d.editor.GetText() != other.Text {
+		t.Fatal("details did not persist through navigation")
+	}
+	d.key(tcell.NewEventKey(tcell.KeyRune, ' ', 0))
+	if d.editor.GetText() != other.Summary {
+		t.Fatal("could not switch back from a different node")
+	}
+	d.move(-2)
 	if d.editor.GetText() != e.Summary {
-		t.Fatal("new selection should start condensed")
+		t.Fatal("summary preference did not persist")
 	}
 }
 func TestLogoPlacements(t *testing.T) {

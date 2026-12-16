@@ -193,7 +193,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	}
 	if d.mode == browse && e.Harness != "" {
 		switch {
-		case e.Summary != "" && d.originalID == e.ID:
+		case e.Summary != "" && d.showOriginal:
 			heading = "ORIGINAL · " + heading
 		case e.Summary != "":
 			heading = "SUMMARY · " + heading
@@ -229,7 +229,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	sub := "t tab  p pane  g global  a all/mine  b branch  v notes  x missing  X prune all"
 	if e.Summary != "" {
 		label := "See details"
-		if d.originalID == e.ID {
+		if d.showOriginal {
 			label = "Show summary"
 		}
 		hint = "Space " + label + "   j/k move   h/l branch   m attach   c complete   ? help"

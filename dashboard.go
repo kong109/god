@@ -42,7 +42,7 @@ type desk struct {
 	editor             *tview.TextArea
 	here               location
 	version            int
-	originalID         string
+	showOriginal       bool
 	gathered, incoming bool
 	legacyPath         []string
 	legacyScopeFrom    scope
@@ -302,9 +302,6 @@ func (d *desk) rebuild() {
 		}
 	}
 	if d.mode == browse {
-		if d.originalID != d.current().ID {
-			d.originalID = ""
-		}
 		if d.editor.GetText() != d.preview() {
 			d.editor.SetText(d.preview(), false)
 		}
@@ -312,7 +309,7 @@ func (d *desk) rebuild() {
 }
 func (d *desk) preview() string {
 	e := d.current()
-	if e.Summary != "" && e.ID != d.originalID {
+	if e.Summary != "" && !d.showOriginal {
 		return e.Summary
 	}
 	return e.Text
@@ -432,11 +429,17 @@ func (d *desk) jump(e entry, op string) {
 		d.status = "Cannot identify the active Rex client"
 		return
 	}
-	if _, err := call(e.AtPlace.Host, request{Op: op, ID: e.ID, Client: client}); err != nil {
+	result, err := call(e.AtPlace.Host, request{Op: op, ID: e.ID, Client: client})
+	if err != nil {
 		d.status = err.Error()
 		return
 	}
 	d.status = "Opened in Rex"
+	if result.Scrolled {
+		d.status = "Opened at prompt"
+	} else if op == "jump" && e.Harness != "" {
+		d.status = "Opened pane · prompt position unavailable"
+	}
 	if op != "jump" {
 		d.version++
 		d.refresh()
@@ -586,11 +589,7 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 	case browse:
 		switch {
 		case c == ' ' && e.Summary != "":
-			if d.originalID == e.ID {
-				d.originalID = ""
-			} else {
-				d.originalID = e.ID
-			}
+			d.showOriginal = !d.showOriginal
 			d.rebuild()
 		case c == 'i' && e.ID != "":
 			d.mode = showInfo

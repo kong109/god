@@ -136,6 +136,7 @@ type response struct {
 	Host, ID string
 	Known    ignoreSet `json:",omitempty"`
 	Removed  int
+	Scrolled bool `json:",omitempty"`
 }
 
 func call(host string, req request) (response, error) {
@@ -318,7 +319,13 @@ func handle(q request) (response, error) {
 				return r, err
 			}
 		}
-		return r, jump(to, q.Client)
+		if err := jump(to, q.Client); err != nil {
+			return r, err
+		}
+		if ok && q.Op == "jump" {
+			r.Scrolled = j.scrollPrompt(*e, to, q.Client)
+		}
+		return r, nil
 	default:
 		return r, errors.New("unknown dashboard operation")
 	}

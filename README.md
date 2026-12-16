@@ -27,8 +27,8 @@ The **Mine** header shows how many additional rows **a** reveals in the first co
 | **Ctrl+S / Esc** | Save or go back. A changed draft offers save, discard or resume |
 | **c** | Complete or reopen just this entry |
 | **s** | Correct a prompt's sender with **m** for me, **u** for unknown or **p** to select a parent prompt and press **Enter** |
-| **Enter** | Jump to the pane. From Global, offer recovery if it closed |
-| **Space** | See details or return to the Codex summary |
+| **Enter** | Jump to the pane and look for the original prompt. From Global, offer recovery if it closed |
+| **Space** | Toggle originals and summaries across entries |
 | **i** | Show IDs, host, directory and full timestamp |
 | **d** | Review the selected entry and its descendants for deletion. **y** confirms, **Esc** keeps them |
 | **x / D** | Review missing directories, then review all eligible branches for pruning |
@@ -36,6 +36,8 @@ The **Mine** header shows how many additional rows **a** reveals in the first co
 | **v** | Browse old directory notes. **n** copies one to this tab, **m** attaches a copy to the prior selection |
 | **Page Up / Page Down** | Scroll text |
 | **r / ? / q** | Refresh, help or quit |
+
+**Enter** looks for the original text on the destination host, even when the preview shows a summary. For ordinary Rex scrollback it uses the matching screen row. For a recognized full-screen Codex or Claude conversation it tries up to 24 Page Up or Page Down steps, checking the visible text along the way. It never types the prompt or submits input. A missing, repeated or truncated prompt may only open the pane. Recovered conversations open at the harness's default position.
 
 Moved panes stay gray in their original tab. Use Global to follow them. When a pane closes, **Enter** in Global offers **y** to request the saved conversation by ID, or **f** to open a fresh shell in the saved directory. Recovery reuses surviving Rex containers and creates only what the selected conversation needs. The harness must still have that conversation. Recovery passes its ID to the harness and never replays the original prompt. A standalone note has no agent conversation.
 
@@ -111,7 +113,7 @@ Run `/god config` to see the local file path and values. To enable automatic sum
 
 Automatic summaries start disabled on a fresh installation. The empty model name uses the Codex CLI default. The default effort is low. The optional minimum length lets short prompts stay verbatim. An enabled host sends eligible original prompt text to its Codex service. This uses the account's allowance. Notes and ignored prompts are excluded. To process historical entries explicitly, run `/god summaries backfill`. Use `/god summaries retry` for failed entries.
 
-**Space** toggles between a concise summary and the full prompt. Navigation resets the preview to the summary. The original stays available while the background worker runs and if summarization fails. The worker passes prompt text as JSON over stdin, starts a read-only ephemeral Codex run in a temporary directory with shell, hooks, plugins, apps, web search and delegation disabled, and accepts only a structured short answer. It never evaluates the answer. Deleting an entry while its summary is running prevents the result from restoring it.
+**Space** toggles between a concise summary and the full prompt. The choice stays in effect across nodes, scopes and refreshes until you toggle again or quit the dashboard. Entries without a summary display the original without changing that choice. The original stays available while the background worker runs and if summarization fails. The worker passes prompt text as JSON over stdin, starts a read-only ephemeral Codex run in a temporary directory with shell, hooks, plugins, apps, web search and delegation disabled, and accepts only a structured short answer. It never evaluates the answer. Deleting an entry while its summary is running prevents the result from restoring it.
 
 ## Rex logos
 
