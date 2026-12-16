@@ -98,3 +98,76 @@ func TestExplicitHandoffWins(t *testing.T) {
 		t.Fatal("overrode tracked send")
 	}
 }
+
+func TestCustomLaunchAndRetry(t *testing.T) {
+	start := time.Now().UTC().Add(-time.Second)
+	p := fixture("codex", "supervisor", "p", "")
+	p.At = start.Add(-time.Minute)
+	loc := location{Host: "home", Block: "block:worker"}
+	text := paneFixture(t, p.pane(), loc.Block, start)
+	root := os.Getenv("PSTACK_PANES_DIR")
+	t.Setenv("PSTACK_PANES_DIR", "")
+	t.Setenv("HOME", root)
+	j := journal{}
+	j.receive(p, "")
+	e, _ := decodePrompt("agy", map[string]any{"lastUserInput": text, "conversationId": "agent"}, loc)
+	j.receive(e, "")
+	if got := j.find(e.ID); got.Parent != p.ID || got.Sender != "codex" {
+		t.Errorf("custom launch sender %q parent %q", got.Sender, got.Parent)
+	}
+	run := filepath.Join(root, "test-review")
+	os.Remove(filepath.Join(run, "state.json"))
+	retry := "Your last turn ended without " + filepath.Join(run, "result.md") + " or " + filepath.Join(run, "question.md") + ". Reread " + filepath.Join(run, "brief.md") + " and finish it: write your final report to result.md, or the blocking question to question.md."
+	r, _ := decodePrompt("agy", map[string]any{"lastUserInput": retry, "conversationId": "agent"}, loc)
+	j.receive(r, "")
+	if got := j.find(r.ID); got.Parent != p.ID || got.Sender != "codex" {
+		t.Errorf("retry sender %q parent %q", got.Sender, got.Parent)
+	}
+	r, _ = decodePrompt("agy", map[string]any{"lastUserInput": retry, "conversationId": "different"}, loc)
+	j.receive(r, "")
+	if got := j.find(r.ID); got.Parent != "" || got.Sender != "?" {
+		t.Error("unverified retry should be unknown")
+	}
+}
+
+func TestClaudeEnvelopes(t *testing.T) {
+	for text, want := range map[string]string{
+		`<agent-message from="reviewer">done</agent-message>`:                                                   "claude",
+		`<task-notification><task-id>x</task-id><status>done</status><summary>ok</summary></task-notification>`: "system",
+		`Explain <agent-message from="reviewer">done</agent-message>`:                                           "",
+		`<task-notification>example</task-notification>`:                                                        "",
+	} {
+		e, _ := decodePrompt("claude", map[string]any{"prompt": text, "hook_event_name": "UserPromptSubmit"}, location{})
+		if e.Sender != want {
+			t.Errorf("sender %q, want %q", e.Sender, want)
+		}
+	}
+}
+
+func TestRepairSendersOnlyUntouchedCaptures(t *testing.T) {
+	start := time.Now().UTC().Add(-time.Second)
+	p := fixture("codex", "supervisor", "parent", "")
+	p.At = start.Add(-time.Second)
+	text := paneFixture(t, p.pane(), "block:worker", start)
+	worker := entry{ID: "child", At: time.Now(), Harness: "agy", AtPlace: location{Host: "home", Block: "block:worker"}, Text: text, Summary: "short"}
+	message := entry{ID: "msg", Harness: "claude", Text: `<agent-message from="reviewer">hello</agent-message>`}
+	edited := message
+	edited.ID, edited.Revision = "edited", 1
+	note := entry{ID: "note", Text: text}
+	explicit := worker
+	explicit.ID, explicit.Parent, explicit.Sender = "delivery", "another", "pi"
+	j := journal{Entries: []entry{p, worker, message, edited, note, explicit}}
+	if got := j.repairSenders(); got != (repairs{linked: 1, agent: 1}) {
+		t.Fatalf("unexpected repairs %+v", got)
+	}
+	worker.Revision, worker.Sender, worker.Parent = 1, "codex", "parent"
+	message.Revision, message.Sender = 1, "claude"
+	for i, want := range []entry{p, worker, message, edited, note, explicit} {
+		if j.Entries[i] != want {
+			t.Fatalf("unexpected change to %s", want.ID)
+		}
+	}
+	if j.repairSenders() != (repairs{}) {
+		t.Fatal("repair must be idempotent")
+	}
+}

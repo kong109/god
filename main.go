@@ -35,6 +35,7 @@ god-notes auth [status|login|device]   Manage this host's Codex login
 god-notes config [--summaries=true|false] [--model NAME] [--effort LEVEL] [--min-chars N]
 god-notes summaries retry|backfill    Retry failed or summarize all unsummarized prompts
 god-notes pause|unpause        Turn local prompt capture off or on
+god-notes repair-senders [--apply]    Preview or apply sender corrections on this host
 god-notes doctor               Check the enrolled hosts
 god-notes install              Install the Rex action and independent adapters`
 
@@ -79,6 +80,8 @@ func run(args []string) error {
 			r.Error = err.Error()
 		}
 		return json.NewEncoder(os.Stdout).Encode(r)
+	case "repair-senders":
+		return repairSenders(args)
 	case "doctor":
 		var failed bool
 		for _, p := range append([]peer{cfg.Local}, cfg.Peers...) {

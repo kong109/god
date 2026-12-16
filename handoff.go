@@ -40,29 +40,69 @@ func localBlock(ref string) string {
 	return v.BlockID
 }
 
-func paneOrigin(e entry) *paneLaunch {
+func launcherRun(text string) string {
+	text = strings.TrimSpace(text)
 	const end = " and carry it out. Its last section is the pane protocol; follow it exactly."
-	text := strings.TrimSpace(e.Text)
-	if !strings.HasPrefix(text, "Read ") || !strings.HasSuffix(text, end) {
-		return nil
-	}
-	path := strings.TrimSuffix(strings.TrimPrefix(text, "Read "), end)
-	if !filepath.IsAbs(path) || filepath.Base(path) != "brief.md" || filepath.Clean(path) != path {
-		return nil
-	}
-	run := filepath.Dir(path)
-	root := os.Getenv("PSTACK_PANES_DIR")
-	if root == "" {
-		root = filepath.Join(os.TempDir(), "pstack-panes")
-	}
-	// macOS /var and /private/var name the same temporary directory.
-	unknown := &paneLaunch{}
-	actual, err := filepath.EvalSymlinks(root)
-	if err != nil || (filepath.Dir(run) != actual && filepath.Dir(run) != filepath.Clean(root)) {
-		if filepath.Base(filepath.Dir(run)) == "pstack-panes" {
-			return unknown
+	const retry = "Your last turn ended without "
+	var path string
+	switch {
+	case strings.HasPrefix(text, "Read ") && strings.HasSuffix(text, end):
+		path = strings.TrimSuffix(strings.TrimPrefix(text, "Read "), end)
+		if filepath.Base(path) != "brief.md" {
+			return ""
 		}
+	case strings.HasPrefix(text, retry):
+		path, _, _ = strings.Cut(strings.TrimPrefix(text, retry), " or ")
+		dir := filepath.Dir(path)
+		want := retry + filepath.Join(dir, "result.md") + " or " + filepath.Join(dir, "question.md") +
+			". Reread " + filepath.Join(dir, "brief.md") +
+			" and finish it: write your final report to result.md, or the blocking question to question.md."
+		if text != want {
+			return ""
+		}
+	default:
+		return ""
+	}
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "\r\n") {
+		return ""
+	}
+	return filepath.Dir(path)
+}
+
+// A worker may not inherit the launcher's custom run directory. Only accept
+// the configured root, the default, or a directory contained in this home.
+func trustedRoot(root string) bool {
+	actual, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	for _, base := range []string{os.Getenv("PSTACK_PANES_DIR"), filepath.Join(os.TempDir(), "pstack-panes")} {
+		if filepath.IsAbs(base) {
+			if resolved, err := filepath.EvalSymlinks(base); err == nil && actual == resolved {
+				return true
+			}
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return false
+	}
+	base, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(base, actual)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func paneOrigin(e entry) *paneLaunch {
+	run := launcherRun(e.Text)
+	if run == "" {
 		return nil
+	}
+	unknown := &paneLaunch{}
+	if e.AtPlace.Block == "" || !trustedRoot(filepath.Dir(run)) {
+		return unknown
 	}
 	info, err := os.Lstat(run)
 	if err != nil || !info.IsDir() {
@@ -106,13 +146,23 @@ func (j *journal) linkLaunch(e *entry) bool {
 	}
 	e.Sender = "?"
 	if source.block == "" {
+		// A retry can outlive state.json. Require the same run, receiving
+		// conversation and original block before reusing a confirmed link.
+		run := launcherRun(e.Text)
+		for i := len(j.Entries) - 1; i >= 0; i-- {
+			p := &j.Entries[i]
+			if p.sameThread(*e) && p.AtPlace.Block == e.AtPlace.Block && p.Parent != "" && p.At.Before(e.At) && launcherRun(p.Text) == run && run != "" {
+				e.Sender, e.Parent = p.Sender, p.Parent
+				break
+			}
+		}
 		return true
 	}
 	active := j.Active[source.block]
 	var parent *entry
 	for i := range j.Entries {
 		p := &j.Entries[i]
-		if p.Harness == "" || p.AtPlace.Host != e.AtPlace.Host || p.pane() != source.block || p.At.After(source.at) || p.At.IsZero() {
+		if p.Harness == "" || p.Sender == "system" || p.AtPlace.Host != e.AtPlace.Host || p.pane() != source.block || p.At.After(source.at) || p.At.IsZero() {
 			continue
 		}
 		if parent == nil || p.At.After(parent.At) {

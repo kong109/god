@@ -49,6 +49,7 @@ type desk struct {
 	data               snapshot
 	scope              scope
 	all, thread        bool
+	hidden             int
 	path               []string
 	cols               []column
 	mode               mode
@@ -193,6 +194,7 @@ func (d *desk) refresh() {
 }
 func (d *desk) roots() []entry {
 	d.incoming = false
+	d.hidden = 0
 	if d.scope == legacyScope {
 		return d.legacy
 	}
@@ -221,8 +223,34 @@ func (d *desk) roots() []entry {
 	if d.all || d.scope == pruneScope || d.linking != "" || d.incoming {
 		return all
 	}
+	d.hidden = len(all) - len(mine)
 	return mine
 }
+
+// Mark rows with descendants even before the user selects a branch.
+func (d *desk) branches() map[string]bool {
+	ids := map[string]bool{}
+	for _, e := range d.data.Entries {
+		if e.Parent != "" {
+			ids[e.Parent] = true
+		}
+	}
+	if d.thread {
+		threads := map[actor]bool{}
+		for _, e := range d.data.Entries {
+			if ids[e.ID] && e.Thread != "" {
+				threads[e.actor()] = true
+			}
+		}
+		for _, e := range d.data.Entries {
+			if e.Thread != "" && threads[e.actor()] {
+				ids[e.ID] = true
+			}
+		}
+	}
+	return ids
+}
+
 func (d *desk) children(e entry) []entry {
 	parents := map[string]bool{e.ID: true}
 	if d.thread && e.Thread != "" {

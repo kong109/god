@@ -223,3 +223,25 @@ func TestMovedAndIncoming(t *testing.T) {
 		t.Fatal("moved pane unavailable globally")
 	}
 }
+
+func TestSenderVisibility(t *testing.T) {
+	loc := location{Host: "h", Tab: "t", Block: "block:a"}
+	p := entry{ID: "parent", AtPlace: loc, Thread: "chat", Harness: "codex"}
+	next := p
+	next.ID = "next"
+	child := entry{ID: "worker", AtPlace: loc, Sender: "codex", Parent: p.ID, Harness: "agy"}
+	d := desk{editor: tview.NewTextArea(), here: loc, data: snapshot{Entries: []entry{child, next, p}}}
+	d.rebuild()
+	if d.hidden != 1 || !d.branches()[p.ID] || d.branches()[next.ID] || d.current().route() != "me → codex" {
+		t.Fatal("missing Mine indicator")
+	}
+	d.thread = true
+	d.rebuild()
+	if !d.branches()[next.ID] || d.cols[1].selected().route() != "codex → agy" {
+		t.Fatal("missing conversation branch")
+	}
+	d.key(tcell.NewEventKey(tcell.KeyRune, 'a', 0))
+	if d.hidden != 0 || len(d.cols[0].rows) != 3 {
+		t.Fatal("all inputs filter")
+	}
+}

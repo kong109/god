@@ -12,7 +12,7 @@ The first column starts with your prompts and independent notes in the tab, newe
  ✓   12/15 17:50:46 ✎  │ ✓   12/16 09:14:51 ✎  │
 ```
 
-The left icon identifies the sender. Blank means you and **?** means unknown. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
+The **Mine** header shows how many additional rows **a** reveals in the first column. A **›** beside a timestamp marks a branch. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
 
 ## Controls
 
@@ -126,7 +126,9 @@ The receiver matches the target block and prompt digest for two minutes. A track
 
 ### Pane launches
 
-When a Pstack worker starts in Rex with the standard brief prompt, the receiving hook checks its temporary launch metadata. It verifies the worker pane and uses the latest captured prompt on the parent block at launch time. Explicit tracked sends take priority. The hook never opens the brief or runs the launcher. No Pstack installation is required.
+When a Pstack worker starts in Rex with the standard brief prompt, the receiving hook checks its temporary launch metadata. It verifies the worker pane and uses the latest captured prompt on the parent block at launch time. Explicit tracked sends take priority. The hook accepts the default or configured metadata directory and custom directories under your home. It never opens the brief or runs the launcher. A retry after cleanup can reuse a verified link for the same run, block and conversation. No Pstack installation is required.
+
+Claude agent messages and task notifications share the input hook with typed prompts. They appear in **All inputs** as Claude and system events respectively. Run `god-notes repair-senders` on a host to preview corrections to untouched history, then add `--apply` to save them. Edited entries, notes and existing links are preserved.
 
 A worker without verified launch metadata appears under All inputs with an unknown sender. If the parent agent started before hook installation, restart or resume it to capture future prompts. Use **s** then **p** to correct a link when the original prompt exists.
 

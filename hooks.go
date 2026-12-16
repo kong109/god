@@ -21,6 +21,21 @@ func field(v map[string]any, keys ...string) string {
 	}
 	return ""
 }
+
+// Claude delivers internal messages through the same hook as keyboard input.
+func claudeSender(text string) string {
+	text = strings.TrimSpace(text)
+	switch {
+	case strings.HasPrefix(text, `<agent-message from="`) && strings.HasSuffix(text, "</agent-message>"),
+		strings.HasPrefix(text, `<teammate-message teammate_id="`) && strings.HasSuffix(text, "</teammate-message>"):
+		return "claude"
+	case strings.HasPrefix(text, "<task-notification>") && strings.HasSuffix(text, "</task-notification>") &&
+		strings.Contains(text, "<task-id>") && strings.Contains(text, "<status>") && strings.Contains(text, "<summary>"):
+		return "system"
+	}
+	return ""
+}
+
 func decodePrompt(h string, v map[string]any, loc location) (entry, string) {
 	if v["isMeta"] == true || v["synthetic"] == true {
 		return entry{}, ""
@@ -51,7 +66,12 @@ func decodePrompt(h string, v map[string]any, loc location) (entry, string) {
 	} else if (source != "" && source != "interactive" && source != "user" && source != "human" && source != "tui") || (source == "" && field(v, "hook_event_name") != "UserPromptSubmit" && h != "agy") {
 		e.Sender = "?"
 	}
-	if parent == "" {
+	if parent == "" && (e.Sender == "" || e.Sender == "?") {
+		if h == "claude" {
+			if sender := claudeSender(prompt); sender != "" {
+				e.Sender = sender
+			}
+		}
 		e.launch = paneOrigin(e)
 	}
 	return e, parent

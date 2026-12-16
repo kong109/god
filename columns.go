@@ -14,6 +14,19 @@ var brand = map[string]tcell.Color{
 	"pi": tcell.GetColor("#96bbb5"), "omp": tcell.GetColor("#e05735"), "opencode": tcell.GetColor("#608dff"), "?": amber,
 }
 
+func (e entry) route() string {
+	if e.Harness == "" {
+		return "note"
+	}
+	sender := e.Sender
+	if sender == "" {
+		sender = "me"
+	} else if sender == "?" {
+		sender = "unknown"
+	}
+	return sender + " → " + e.Harness
+}
+
 func (d *desk) mark(s tcell.Screen, x, y int, kind string, dim bool) {
 	if d.art.place(kind, x, y, dim) {
 		return
@@ -21,6 +34,10 @@ func (d *desk) mark(s tcell.Screen, x, y int, kind string, dim bool) {
 	color := brand[kind]
 	if dim {
 		color = muted
+	}
+	if kind == "system" {
+		printAt(s, x, y, 2, muted, "⚙")
+		return
 	}
 	printAt(s, x, y, 2, color, icons[kind])
 }
@@ -40,7 +57,7 @@ func (d *desk) rowState(e entry) string {
 	}
 	return ""
 }
-func (d *desk) drawColumn(s tcell.Screen, c column, x, width, rows int, focus bool) {
+func (d *desk) drawColumn(s tcell.Screen, c column, branches map[string]bool, x, width, rows int, focus bool) {
 	col := muted
 	if focus {
 		col = mint
@@ -78,6 +95,9 @@ func (d *desk) drawColumn(s tcell.Screen, c column, x, width, rows int, focus bo
 			stamp = e.At.Local().Format("01/02 15:04")
 		}
 		printAt(s, x+5, y, width-9, color, stamp)
+		if branches[e.ID] {
+			printAt(s, x+5+len(stamp), y, 1, col, "›")
+		}
 		if e.Harness == "" {
 			printAt(s, x+6+len(stamp), y, 2, color, "✎")
 		} else {
@@ -100,6 +120,9 @@ func (d *desk) Draw(s tcell.Screen) {
 	fill(s, 0, 0, 8, 1, mint)
 	printAt(s, 0, 0, 8, base, "[::b]  /god")
 	filters := "Mine"
+	if d.hidden > 0 {
+		filters += fmt.Sprintf("   a show %d more", d.hidden)
+	}
 	if d.all || d.linking != "" || d.scope >= pruneScope {
 		filters = "All inputs"
 	}
@@ -124,7 +147,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	if d.mode == showInfo {
 		e := d.current()
 		host, _ := cfg.host(e.AtPlace.Host)
-		for i, line := range []string{"ENTRY  " + e.At.Local().Format("2006-01-02 15:04:05 MST"), "ID         " + e.ID, "Parent     " + e.Parent, "Host       " + host.Name, "Session    " + e.AtPlace.Session, "Tab        " + e.AtPlace.Tab, "Pane       " + e.AtPlace.Block, "Current    " + e.pane(), "Agent      " + e.Harness, "Thread     " + e.Thread, "Directory  " + e.AtPlace.Dir, "Press any key to return"} {
+		for i, line := range []string{"ENTRY  " + e.At.Local().Format("2006-01-02 15:04:05 MST"), "ID         " + e.ID, "Parent     " + e.Parent, "Host       " + host.Name, "Session    " + e.AtPlace.Session, "Tab        " + e.AtPlace.Tab, "Pane       " + e.AtPlace.Block, "Current    " + e.pane(), "Route      " + e.route(), "Thread     " + e.Thread, "Directory  " + e.AtPlace.Dir, "Press any key to return"} {
 			printAt(s, 2, i+1, w-3, ink, tview.Escape(line))
 		}
 		return
@@ -144,8 +167,9 @@ func (d *desk) Draw(s tcell.Screen) {
 	level := max(0, len(d.path)-1)
 	start := max(0, min(level, len(d.cols)-visible))
 	end := min(len(d.cols), start+visible)
+	branches := d.branches()
 	for i := start; i < end; i++ {
-		d.drawColumn(s, d.cols[i], (i-start)*width, width, h-7, i == level)
+		d.drawColumn(s, d.cols[i], branches, (i-start)*width, width, h-7, i == level)
 	}
 	x := (end-start)*width + 1
 	if start > 0 {
@@ -164,7 +188,7 @@ func (d *desk) Draw(s tcell.Screen) {
 			heading += " · " + state
 		}
 		if e.Harness != "" {
-			heading += " · " + e.Harness
+			heading += " · " + e.route()
 		}
 	}
 	if d.mode == browse && e.Harness != "" {
@@ -188,14 +212,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	}
 	if e.ID != "" {
 		host, _ := cfg.host(e.AtPlace.Host)
-		who := e.Sender
-		if who == "" {
-			who = "me"
-		}
-		extra := host.Name + "  " + e.AtPlace.Dir + "   " + who + " → " + e.Harness
-		if e.Harness == "" {
-			extra = host.Name + "  " + e.AtPlace.Dir + "   note"
-		}
+		extra := e.route() + "   " + host.Name + "  " + e.AtPlace.Dir
 		if d.scope == pruneScope {
 			if d.data.canPrune(e.ID) {
 				extra = "Eligible · " + extra
@@ -209,7 +226,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	if w < 80 {
 		hint = "j/k move  h/l branch  n note  ? help"
 	}
-	sub := "t tab   p pane   g global   a sender   b branch mode   v directory   x prune"
+	sub := "t tab   p pane   g global   a all/mine   b branch mode   v directory   x prune"
 	if e.Summary != "" {
 		label := "See details"
 		if d.originalID == e.ID {
