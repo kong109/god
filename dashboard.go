@@ -55,6 +55,7 @@ type desk struct {
 	mode               mode
 	draft              entry
 	pending            []entry
+	closed             closedPlan
 	linking            string
 	status             string
 	refreshing         bool
@@ -349,6 +350,7 @@ func (d *desk) back() {
 	d.editor.Blur()
 	d.editor.SetText(d.preview(), false)
 	d.pending = nil
+	d.closed = nil
 }
 func (d *desk) change(e entry) bool {
 	if _, err := call(e.AtPlace.Host, request{Op: "edit", Entry: e}); err != nil {
@@ -540,7 +542,13 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 	case confirmDelete:
 		if c == 'y' {
 			d.version++
-			if err := removeRecords(d.pending, d.scope == pruneScope); err != nil {
+			var err error
+			if d.closed != nil {
+				err = d.closed.apply()
+			} else {
+				err = removeRecords(d.pending, d.scope == pruneScope)
+			}
+			if err != nil {
 				d.status = err.Error()
 			} else {
 				d.status = "Removed"
@@ -642,6 +650,13 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 			} else if c == 'n' && e.ID != "" {
 				d.reset(tabScope)
 				d.begin(entry{Text: e.Text, AtPlace: d.here})
+			}
+		case c == 'X' && d.linking == "":
+			s, err := gatherFor("prune-preview")
+			if err != nil {
+				d.status = err.Error()
+			} else {
+				d.reviewClosed(s)
 			}
 		case c == 'x':
 			d.reset(pruneScope)

@@ -32,13 +32,18 @@ The **Mine** header shows how many additional rows **a** reveals in the first co
 | **i** | Show IDs, host, directory and full timestamp |
 | **d** | Review the selected entry and its descendants for deletion. **y** confirms, **Esc** keeps them |
 | **x / D** | Review missing directories, then review all eligible branches for pruning |
+| **X** | Review closed blocks with missing directories or in main checkouts across all hosts. Press **y** to confirm or **Esc** to cancel |
 | **v** | Browse old directory notes. **n** copies one to this tab, **m** attaches a copy to the prior selection |
 | **Page Up / Page Down** | Scroll text |
 | **r / ? / q** | Refresh, help or quit |
 
 Moved panes stay gray in their original tab. Use Global to follow them. When a pane closes, **Enter** in Global offers **y** to request the saved conversation by ID, or **f** to open a fresh shell in the saved directory. Recovery reuses surviving Rex containers and creates only what the selected conversation needs. The harness must still have that conversation. Recovery passes its ID to the harness and never replays the original prompt. A standalone note has no agent conversation.
 
-If the saved directory is missing, you can keep the history or review deletion. Bulk pruning skips branches with a live pane or an unverified directory. The dashboard checks again before deleting. Deletion requires connectivity to enrolled hosts and affects dashboard records only. Cross-host writes are independent. If one fails, refresh and review the remaining records.
+If the saved directory is missing, you can keep the history or review deletion. The **x** then **D** workflow skips branches with a live pane or an unverified directory.
+
+**X** works from any dashboard history view, regardless of the tab, pane or sender filter. It prunes prompts and notes only when Rex confirms the block is gone and the saved directory is missing or belongs to the primary Git checkout. The preview counts these groups separately. Entries for existing linked worktrees stay gray so you can see which worktrees remain. The check uses the checkout type regardless of branch name. Existing directories Git cannot classify are kept. A moved, minimized or recovered block stays live. Children that survive keep their sender and lose the link to the deleted parent. Entries without a verifiable block ID and the original directory notebooks stay untouched.
+
+The dashboard checks again before deleting. Deletion requires connectivity to enrolled hosts and affects dashboard records only. Cross-host writes are independent. If one fails, refresh and review the remaining records.
 
 ## Install
 

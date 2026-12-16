@@ -12,14 +12,17 @@ import (
 )
 
 type snapshot struct {
-	Entries []entry
-	Live    map[string]location
-	Missing map[string]bool
-	Offline []string
-	Paused  bool
+	Entries  []entry
+	Live     map[string]location
+	Missing  map[string]bool
+	Prunable map[string]pruneReason `json:",omitempty"`
+	Offline  []string
+	Paused   bool
 }
 
-func snapshotHere() (snapshot, error) {
+func snapshotHere() (snapshot, error) { return snapshotFor("read") }
+
+func snapshotFor(op string) (snapshot, error) {
 	j, err := loadBook()
 	if err != nil {
 		return snapshot{}, err
@@ -35,13 +38,29 @@ func snapshotHere() (snapshot, error) {
 	for id := range ids {
 		blocks = append(blocks, id)
 	}
-	result.Live, err = resolve(blocks)
+	var absent map[string]bool
+	result.Live, absent, err = lookupBlocks(blocks)
 	if err != nil {
 		return snapshot{}, err
 	}
+	if op == "prune-preview" {
+		result.Prunable = map[string]pruneReason{}
+	}
+	checkouts := map[string]pruneReason{}
 	checked := map[string]bool{}
 	for _, e := range j.Entries {
 		dir := e.AtPlace.Dir
+		if op == "prune-preview" && e.AtPlace.Host == cfg.Local.ID && absent[e.pane()] {
+			if _, ok := checkouts[dir]; !ok {
+				checkouts[dir] = classifyDirectory(dir)
+			}
+			if reason := checkouts[dir]; reason != "" {
+				result.Prunable[e.ID] = reason
+			}
+		}
+		if op == "prune-preview" {
+			continue
+		}
 		if dir == "" {
 			continue
 		}
@@ -105,6 +124,7 @@ type request struct {
 	Entry                             entry
 	Pending                           pending
 	Remove                            map[string]int
+	Closed                            pruneGroup `json:",omitempty"`
 	Prune                             bool
 	Relay                             bool
 	Enable                            bool
@@ -187,8 +207,8 @@ func handle(q request) (response, error) {
 		return r, err
 	case "ping":
 		return r, nil
-	case "read":
-		data, err := snapshotHere()
+	case "read", "prune-preview":
+		data, err := snapshotFor(q.Op)
 		r.Data = data
 		return r, err
 	case "add":
@@ -208,6 +228,12 @@ func handle(q request) (response, error) {
 		})
 	case "edit":
 		return r, updateBook(func(j *journal) error { return j.change(q.Entry) })
+	case "prune-closed":
+		now, err := snapshotFor("prune-preview")
+		if err != nil {
+			return r, err
+		}
+		return r, updateBook(func(j *journal) error { return j.pruneClosed(q.Closed, now.Prunable) })
 	case "remove":
 		if q.Prune {
 			now, err := snapshotHere()
@@ -298,8 +324,10 @@ func handle(q request) (response, error) {
 	}
 }
 
-func gather() (snapshot, error) {
-	s, err := snapshotHere()
+func gather() (snapshot, error) { return gatherFor("read") }
+
+func gatherFor(op string) (snapshot, error) {
+	s, err := snapshotFor(op)
 	if err != nil {
 		return s, err
 	}
@@ -309,7 +337,7 @@ func gather() (snapshot, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, err := call(h.ID, request{Op: "read"})
+			r, err := call(h.ID, request{Op: op})
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -319,6 +347,9 @@ func gather() (snapshot, error) {
 			s.Entries = append(s.Entries, r.Data.Entries...)
 			for b, v := range r.Data.Live {
 				s.Live[b] = v
+			}
+			for id, v := range r.Data.Prunable {
+				s.Prunable[id] = v
 			}
 			for id, v := range r.Data.Missing {
 				s.Missing[id] = v

@@ -78,28 +78,41 @@ func api(method string, args any, out any) error {
 	return rexCall("", data, out, "api", "call", method, "-")
 }
 func resolve(ids []string) (map[string]location, error) {
+	found, _, err := lookupBlocks(ids)
+	return found, err
+}
+
+// Only an explicit not_found for a valid query is evidence for deletion.
+// Ambiguous, invalid and omitted results are not proof that a block is gone.
+type blockResult struct {
+	Query, Status, Reason string
+	Target                location
+}
+
+func lookupBlocks(ids []string) (map[string]location, map[string]bool, error) {
 	found := map[string]location{}
+	absent := map[string]bool{}
 	for len(ids) > 0 {
 		n := min(len(ids), 64)
-		var reply struct {
-			Results []struct {
-				Status string
-				Target location
-			}
-		}
+		var reply struct{ Results []blockResult }
 		err := api("target.resolve", map[string]any{"kinds": []string{"block"}, "queries": ids[:n]}, &reply)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, r := range reply.Results {
 			if r.Status == "resolved" && r.Target.Tab != "" {
 				r.Target.Host = cfg.Local.ID
 				found[r.Target.Block] = r.Target
+			} else if r.Status == "not_found" && r.Reason == "" && strings.HasPrefix(r.Query, "block:") && slices.Contains(ids[:n], r.Query) {
+				absent[r.Query] = true
 			}
 		}
 		ids = ids[n:]
 	}
-	return found, nil
+	for id := range found {
+		delete(absent, id)
+	}
+	return found, absent, nil
 }
 func origin(block string) (location, error) {
 	if block == "" {

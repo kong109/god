@@ -153,7 +153,7 @@ func (d *desk) Draw(s tcell.Screen) {
 		return
 	}
 	if d.mode == showHelp {
-		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k  older/newer     h/l  parent/child", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n new note    m annotate    e edit note", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "Space  See details / Codex summary", "Press any key to return"}
+		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k  older/newer     h/l  parent/child", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n new note    m annotate    e edit note", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "X prune closed · missing dirs + main", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "Space  See details / Codex summary", "Press any key to return"}
 		for i, line := range help {
 			printAt(s, 2, i+1, w-3, ink, line)
 		}
@@ -226,7 +226,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	if w < 80 {
 		hint = "j/k move  h/l branch  n note  ? help"
 	}
-	sub := "t tab   p pane   g global   a all/mine   b branch mode   v directory   x prune"
+	sub := "t tab  p pane  g global  a all/mine  b branch  v notes  x missing  X prune all"
 	if e.Summary != "" {
 		label := "See details"
 		if d.originalID == e.ID {
@@ -254,6 +254,11 @@ func (d *desk) Draw(s tcell.Screen) {
 			sub = err.Error()
 		}
 	case confirmDelete:
+		if d.closed != nil {
+			sub = d.closed.summary()
+			hint = "Prune these entries?  y yes  Esc cancel"
+			break
+		}
 		names := []string{}
 		notes := 0
 		for _, v := range d.pending {

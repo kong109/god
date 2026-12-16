@@ -8,3 +8,4 @@ The standalone dashboard uses its own hooks for Codex, Antigravity, Claude Code,
 - Active entries stay active until explicitly completed. People and agents can update an individual entry. Completion is reversible and independent of pane lifetime.
 - Gray rows in the original tab preserve moved or closed history. Global can jump to a moved pane or recover an exact conversation and its missing Rex containers. Leave other conversations closed.
 - A verified missing directory offers review or deletion. Review missing worktrees together. Check again, separate live or unverified descendants and confirm branch deletion. Never delete worktrees, native conversations or running panes.
+- **X** reviews closed blocks globally. Require explicit absence from Rex on the owning host and a missing directory or primary Git checkout. Retain existing linked worktrees. Recheck the selection before deleting. Keep surviving children and clear their links to deleted parents.
