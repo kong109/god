@@ -51,6 +51,9 @@ func decodePrompt(h string, v map[string]any, loc location) (entry, string) {
 	} else if (source != "" && source != "interactive" && source != "user" && source != "human" && source != "tui") || (source == "" && field(v, "hook_event_name") != "UserPromptSubmit" && h != "agy") {
 		e.Sender = "?"
 	}
+	if parent == "" {
+		e.launch = paneOrigin(e)
+	}
 	return e, parent
 }
 func record(h string, input io.Reader) error {

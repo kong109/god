@@ -24,6 +24,7 @@ type location struct {
 	Dir     string
 }
 type entry struct {
+	launch                  *paneLaunch
 	ID, Parent              string
 	At                      time.Time
 	AtPlace                 location
@@ -171,7 +172,7 @@ func (j *journal) receive(e entry, parentThread string) string {
 			}
 		}
 	}
-	if j.suppress(e, parentThread) || isControl(e) || j.find(e.ID) != nil {
+	if !j.linkLaunch(&e) || j.suppress(e, parentThread) || isControl(e) || j.find(e.ID) != nil {
 		return ""
 	}
 	// A resumed thread may occupy a replacement pane.

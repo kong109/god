@@ -124,6 +124,12 @@ god-notes reopen ENTRY_ID [HOST]
 
 The receiver matches the target block and prompt digest for two minutes. A tracking ID confirms submission to Rex. The receiving hook creates the child entry. Direct terminal pastes and ordinary Rex sends can look identical to typing. Use a tracked send to preserve the parent, or correct the sender with **s**. Conversation hints from harnesses can also link a child to the most recent matching parent prompt.
 
+### Pane launches
+
+When a Pstack worker starts in Rex with the standard brief prompt, the receiving hook checks its temporary launch metadata. It verifies the worker pane and uses the latest captured prompt on the parent block at launch time. Explicit tracked sends take priority. The hook never opens the brief or runs the launcher. No Pstack installation is required.
+
+A worker without verified launch metadata appears under All inputs with an unknown sender. If the parent agent started before hook installation, restart or resume it to capture future prompts. Use **s** then **p** to correct a link when the original prompt exists.
+
 ## Hosts and storage
 
 Each host keeps its own plain-text JSON history under `$XDG_DATA_HOME/god`, defaulting to `~/.local/share/god`. Prompts can contain private information. Use `god-notes pause` and `god-notes unpause` to control local capture. Entries stay until you remove them. Back up the directory to preserve history.

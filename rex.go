@@ -313,7 +313,7 @@ type foregroundProcess struct {
 
 func foreground(block string) (foregroundProcess, error) {
 	var info struct{ Foreground foregroundProcess }
-	err := rex(&info, "block", "call", "-b", block, "process", "{}")
+	err := rex(&info, "block", "call", "-s", block, "-b", block, "process", "{}")
 	return info.Foreground, err
 }
 
