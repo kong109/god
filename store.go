@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gofrs/flock"
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 )
 
@@ -60,14 +60,11 @@ func (s store) change(original note, replacement *string) ([]note, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return nil, err
 	}
-	lock, err := os.OpenFile(s.path+".lock", os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
+	lock := flock.New(s.path + ".lock")
+	if err := lock.Lock(); err != nil {
 		return nil, err
 	}
-	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return nil, err
-	}
+	defer lock.Unlock()
 	notes, err := s.load()
 	if err != nil {
 		return nil, err
@@ -90,26 +87,5 @@ func (s store) change(original note, replacement *string) ([]note, error) {
 		}
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".notes-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	encoder := json.NewEncoder(tmp)
-	encoder.SetIndent("", "  ")
-	err = encoder.Encode(notebook{s.dir, notes})
-	if err == nil {
-		err = tmp.Sync()
-	}
-	closeErr := tmp.Close()
-	if err != nil {
-		return nil, err
-	}
-	if closeErr != nil {
-		return nil, closeErr
-	}
-	if err = os.Rename(tmp.Name(), s.path); err != nil {
-		return nil, err
-	}
-	return notes, nil
+	return notes, saveJSON(s.path, notebook{s.dir, notes})
 }

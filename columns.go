@@ -1,0 +1,240 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+var brand = map[string]tcell.Color{
+	"codex": tcell.GetColor("#39d8a1"), "agy": tcell.GetColor("#5b9cff"), "claude": tcell.GetColor("#e89970"),
+	"pi": tcell.GetColor("#96bbb5"), "omp": tcell.GetColor("#fa7755"), "opencode": tcell.GetColor("#829aff"), "?": amber,
+}
+
+func mark(s tcell.Screen, x, y int, kind string, dim bool) {
+	color := brand[kind]
+	if dim {
+		color = muted
+	}
+	printAt(s, x, y, 2, color, icons[kind])
+}
+func (d *desk) rowState(e entry) string {
+	if d.scope == legacyScope {
+		return "directory"
+	}
+	if d.data.Missing[e.ID] {
+		return "missing directory"
+	}
+	dest, ok := d.data.live(e)
+	if !ok {
+		return "closed"
+	}
+	if d.scope == tabScope && dest.Tab != d.here.Tab && e.AtPlace.Tab == d.here.Tab {
+		return "moved"
+	}
+	return ""
+}
+func (d *desk) drawColumn(s tcell.Screen, c column, x, width, rows int, focus bool) {
+	col := muted
+	if focus {
+		col = mint
+	}
+	printAt(s, x+1, 2, width-2, col, fmt.Sprintf("[::b]%s  %d", c.title, len(c.rows)))
+	for y := 1; y < rows+4; y++ {
+		s.SetContent(x+width-1, y, '│', nil, tcell.StyleDefault.Foreground(rule).Background(base))
+	}
+	top := max(0, min(c.pos-rows/2, len(c.rows)-rows))
+	for i := top; i < min(len(c.rows), top+rows); i++ {
+		e := c.rows[i]
+		y := 4 + i - top
+		color := ink
+		if i == c.pos {
+			bg := panel
+			if focus {
+				bg = active
+				color = mint
+			}
+			fill(s, x, y, width-1, 1, bg)
+			printAt(s, x, y, 1, col, "▌")
+		}
+		dim := d.rowState(e) != ""
+		if dim {
+			color = muted
+		}
+		status := "○"
+		if e.Complete {
+			status = "✓"
+		}
+		printAt(s, x+1, y, 2, color, status)
+		mark(s, x+3, y, e.Sender, dim)
+		stamp := e.At.Local().Format("01/02 15:04:05")
+		if width < 23 {
+			stamp = e.At.Local().Format("01/02 15:04")
+		}
+		printAt(s, x+5, y, width-9, color, stamp)
+		if e.Harness == "" {
+			printAt(s, x+6+len(stamp), y, 2, color, "✎")
+		} else {
+			mark(s, x+6+len(stamp), y, e.Harness, dim)
+		}
+	}
+	if len(c.rows) == 0 {
+		printAt(s, x+1, 4, width-2, muted, "No entries")
+	}
+}
+func (d *desk) Draw(s tcell.Screen) {
+	w, h := s.Size()
+	s.HideCursor()
+	fill(s, 0, 0, w, h, base)
+	if w < 40 || h < 9 {
+		printAt(s, 0, 0, w, amber, "Enlarge to 40 × 9")
+		return
+	}
+	fill(s, 0, 0, w, 1, panel)
+	fill(s, 0, 0, 8, 1, mint)
+	printAt(s, 0, 0, 8, base, "[::b]  /god")
+	filters := "Mine"
+	if d.all || d.linking != "" || d.scope >= pruneScope {
+		filters = "All inputs"
+	}
+	if d.incoming {
+		filters = "Incoming"
+	}
+	branch := "Prompt"
+	if d.thread {
+		branch = "Conversation"
+	}
+	title := fmt.Sprintf("%s   %s   %s", cfg.Local.Name, filters, branch)
+	if d.refreshing {
+		title += "   · syncing"
+	}
+	if d.data.Paused {
+		title += "   · paused"
+	}
+	if len(d.data.Offline) > 0 {
+		title += "   · offline " + strings.Join(d.data.Offline, ", ")
+	}
+	printAt(s, 10, 0, w-11, ink, tview.Escape(title))
+	if d.mode == showInfo {
+		e := d.current()
+		host, _ := cfg.host(e.AtPlace.Host)
+		for i, line := range []string{"ENTRY  " + e.At.Local().Format("2006-01-02 15:04:05 MST"), "ID         " + e.ID, "Parent     " + e.Parent, "Host       " + host.Name, "Session    " + e.AtPlace.Session, "Tab        " + e.AtPlace.Tab, "Pane       " + e.AtPlace.Block, "Current    " + e.pane(), "Agent      " + e.Harness, "Thread     " + e.Thread, "Directory  " + e.AtPlace.Dir, "Press any key to return"} {
+			printAt(s, 2, i+1, w-3, ink, tview.Escape(line))
+		}
+		return
+	}
+	if d.mode == showHelp {
+		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k  older/newer     h/l  parent/child", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n new note    m annotate    e edit note", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "⬡ Codex  ✳ Claude  ⋂ agy  π Pi  ⌥ OMP  ▣ OpenCode", "Press any key to return"}
+		for i, line := range help {
+			printAt(s, 2, i+1, w-3, ink, line)
+		}
+		return
+	}
+	width := 23
+	if w < 64 {
+		width = 20
+	}
+	visible := max(1, (w-22)/width)
+	level := max(0, len(d.path)-1)
+	start := max(0, min(level, len(d.cols)-visible))
+	end := min(len(d.cols), start+visible)
+	for i := start; i < end; i++ {
+		d.drawColumn(s, d.cols[i], (i-start)*width, width, h-7, i == level)
+	}
+	x := (end-start)*width + 1
+	if start > 0 {
+		printAt(s, 1, 1, width-2, muted, fmt.Sprintf("← %d levels", start))
+	}
+	e := d.current()
+	heading := "PREVIEW"
+	if d.mode == edit || d.mode == confirmLeave {
+		heading = "EDIT NOTE"
+	} else if e.ID != "" {
+		heading = "ACTIVE"
+		if e.Complete {
+			heading = "COMPLETE"
+		}
+		if state := d.rowState(e); state != "" {
+			heading += " · " + state
+		}
+		if e.Harness != "" {
+			heading += " · " + e.Harness
+		}
+	}
+	printAt(s, x, 2, w-x-1, mint, "[::b]"+heading)
+	if e.ID == "" && d.mode == browse {
+		printAt(s, x, 4, w-x, muted, "n  Write a note")
+	} else {
+		d.editor.SetRect(x, 4, w-x-1, h-7)
+		d.editor.Draw(s)
+	}
+	if e.ID != "" {
+		host, _ := cfg.host(e.AtPlace.Host)
+		who := e.Sender
+		if who == "" {
+			who = "me"
+		}
+		extra := host.Name + "  " + e.AtPlace.Dir + "   " + who + " → " + e.Harness
+		if e.Harness == "" {
+			extra = host.Name + "  " + e.AtPlace.Dir + "   note"
+		}
+		if d.scope == pruneScope {
+			if d.data.canPrune(e.ID) {
+				extra = "Eligible · " + extra
+			} else {
+				extra = "Review separately · " + extra
+			}
+		}
+		printAt(s, 1, h-3, w-2, muted, tview.Escape(extra))
+	}
+	hint := "j/k move  h/l branch  n note  m attach  c complete  Enter jump  ? help  q quit"
+	if w < 80 {
+		hint = "j/k move  h/l branch  n note  ? help"
+	}
+	sub := "t tab   p pane   g global   a sender   b branch mode   v directory   x prune"
+	if d.scope == legacyScope {
+		hint = "n copy to tab   m attach to prior selection   t back"
+		sub = "Original directory notebook · /god directory to edit"
+	}
+	if d.linking != "" {
+		hint = "Choose parent · Enter link   Esc cancel"
+	}
+	switch d.mode {
+	case edit:
+		hint = "Ctrl+S save    Esc back"
+		sub = ""
+	case confirmLeave:
+		hint = "s save   d discard   Esc resume"
+	case confirmRecovery:
+		hint = "y resume exact thread   f fresh shell   Esc cancel"
+		if _, err := resumeCommand(d.draft); err != nil {
+			hint = "f fresh shell   Esc keep"
+			sub = err.Error()
+		}
+	case confirmDelete:
+		names := []string{}
+		notes := 0
+		for _, v := range d.pending {
+			p, _ := cfg.host(v.AtPlace.Host)
+			if !slices.Contains(names, p.Name) {
+				names = append(names, p.Name)
+			}
+			if v.Harness == "" {
+				notes++
+			}
+		}
+		sub = fmt.Sprintf("%d prompts · %d notes · %s", len(d.pending)-notes, notes, strings.Join(names, ", "))
+		hint = "Delete these entries?   y yes   Esc keep"
+	case correctSender:
+		hint = "m me   u unknown   p link parent   Esc cancel"
+	}
+	if d.status != "" {
+		sub = d.status
+	}
+	printAt(s, 1, h-2, w-2, amber, tview.Escape(sub))
+	fill(s, 0, h-1, w, 1, panel)
+	printAt(s, 1, h-1, w-1, mint, hint)
+}

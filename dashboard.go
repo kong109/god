@@ -1,0 +1,621 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+type scope int
+
+const (
+	tabScope scope = iota
+	paneScope
+	globalScope
+	pruneScope
+	legacyScope
+)
+
+type column struct {
+	title string
+	rows  []entry
+	pos   int
+}
+
+func (c column) selected() entry {
+	if len(c.rows) == 0 {
+		return entry{}
+	}
+	return c.rows[c.pos]
+}
+
+type desk struct {
+	*tview.Box
+	app                *tview.Application
+	editor             *tview.TextArea
+	here               location
+	version            int
+	gathered, incoming bool
+	legacyPath         []string
+	legacyScopeFrom    scope
+	data               snapshot
+	scope              scope
+	all, thread        bool
+	path               []string
+	cols               []column
+	mode               mode
+	draft              entry
+	pending            []entry
+	linking            string
+	status             string
+	refreshing         bool
+	legacy             []entry
+	old                store
+}
+
+const (
+	confirmRecovery mode = 10 + iota
+	correctSender
+	showHelp
+	showInfo
+)
+
+func dashboard() error {
+	here, err := origin(actualBlock())
+	if err != nil {
+		return err
+	}
+	if dir := os.Getenv("GOD_DIR"); dir != "" {
+		here.Dir = dir
+	}
+	d := &desk{Box: tview.NewBox(), app: tview.NewApplication(), here: here}
+	d.editor = tview.NewTextArea().SetTextStyle(tcell.StyleDefault.Foreground(ink).Background(base)).SetPlaceholder("Write a note…")
+	d.editor.SetBackgroundColor(base)
+	d.data, err = snapshotHere()
+	if err != nil {
+		return err
+	}
+	slices.Reverse(d.data.Entries)
+	d.old, err = openStore(rootDir(), here.Dir)
+	if err == nil {
+		d.loadLegacy()
+	}
+	d.rebuild()
+	d.app.SetRoot(d, true).EnablePaste(true).SetInputCapture(d.key)
+	block := os.Getenv("REX_BLOCK")
+	floating := os.Getenv("GOD_ORIGIN") != ""
+	if floating {
+		defer os.Remove(originFile(block))
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		var last, history, restored time.Time
+		modified := func(path string) time.Time {
+			if st, err := os.Stat(path); err == nil {
+				return st.ModTime()
+			}
+			return time.Time{}
+		}
+		defer ticker.Stop()
+		for {
+			stamp := modified(filepath.Join(rootDir(), "history.json"))
+			wake := modified(originFile(block))
+			if !wake.Equal(restored) || !stamp.Equal(history) || time.Since(last) > 30*time.Second {
+				if !floating || !minimized(block) {
+					d.app.QueueUpdateDraw(func() {
+						if d.mode == browse && !d.refreshing {
+							last, history, restored = time.Now(), stamp, wake
+							d.refresh()
+						}
+					})
+				} else {
+					last, history = time.Now(), stamp
+				}
+			}
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return d.app.Run()
+}
+func (d *desk) loadLegacy() {
+	notes, err := d.old.load()
+	if err != nil {
+		d.status = err.Error()
+		return
+	}
+	d.legacy = nil
+	for _, n := range notes {
+		d.legacy = append(d.legacy, entry{ID: digest(d.old.dir + n.Created.String()), Text: n.Text, At: n.Created, AtPlace: location{Dir: d.old.dir, Host: d.here.Host}})
+	}
+}
+func (d *desk) refresh() {
+	if d.refreshing {
+		return
+	}
+	d.refreshing = true
+	version := d.version
+	go func() {
+		orig := actualBlock()
+		loc, locErr := origin(orig)
+		if os.Getenv("GOD_ORIGIN") != "" && locErr == nil {
+			if proc, err := foreground(orig); err == nil && filepath.IsAbs(proc.Cwd) {
+				loc.Dir = proc.Cwd
+			}
+		}
+		data, err := gather()
+		d.app.QueueUpdateDraw(func() {
+			d.refreshing = false
+			if err != nil {
+				d.status = err.Error()
+				return
+			}
+			if version != d.version && d.mode == browse {
+				d.refresh()
+				return
+			}
+			if d.mode != browse {
+				return
+			}
+			if locErr == nil && loc != d.here {
+				if loc.Dir != d.here.Dir {
+					d.legacy = nil
+					if st, err := openStore(rootDir(), loc.Dir); err == nil {
+						d.old = st
+						d.loadLegacy()
+					}
+				}
+				d.here = loc
+				d.path = nil
+			}
+			d.gathered = true
+			d.data = data
+			d.rebuild()
+		})
+	}()
+}
+func (d *desk) roots() []entry {
+	d.incoming = false
+	if d.scope == legacyScope {
+		return d.legacy
+	}
+	var all, mine []entry
+	for _, e := range d.data.Entries {
+		switch d.scope {
+		case tabScope:
+			if e.AtPlace.Host != d.here.Host || e.AtPlace.Tab != d.here.Tab {
+				continue
+			}
+		case paneScope:
+			if e.AtPlace.Host != d.here.Host || e.pane() != d.here.Block {
+				continue
+			}
+		case pruneScope:
+			if !d.data.Missing[e.ID] {
+				continue
+			}
+		}
+		all = append(all, e)
+		if e.Sender == "" && e.Parent == "" {
+			mine = append(mine, e)
+		}
+	}
+	d.incoming = d.scope == paneScope && !d.all && len(mine) == 0 && len(all) > 0
+	if d.all || d.scope == pruneScope || d.linking != "" || d.incoming {
+		return all
+	}
+	return mine
+}
+func (d *desk) children(e entry) []entry {
+	parents := map[string]bool{e.ID: true}
+	if d.thread && e.Thread != "" {
+		for _, p := range d.data.Entries {
+			if p.sameThread(e) {
+				parents[p.ID] = true
+			}
+		}
+	}
+	var rows []entry
+	for _, v := range d.data.Entries {
+		if parents[v.Parent] && !slices.Contains(d.path, v.ID) {
+			rows = append(rows, v)
+		}
+	}
+	return rows
+}
+func (d *desk) rebuild() {
+	old := d.path
+	d.path = nil
+	d.cols = nil
+	rows := d.roots()
+	for level := 0; ; level++ {
+		c := column{rows: rows, title: "CHILDREN"}
+		if level == 0 {
+			c.title = []string{"TAB", "PANE", "GLOBAL", "MISSING", "DIRECTORY"}[d.scope]
+		}
+		if level < len(old) {
+			pos := slices.IndexFunc(rows, func(e entry) bool { return e.ID == old[level] })
+			if pos >= 0 {
+				c.pos = pos
+			} else {
+				old = nil
+			}
+		}
+		d.cols = append(d.cols, c)
+		if level > 0 && level >= len(old) {
+			break
+		}
+		e := c.selected()
+		if e.ID == "" {
+			break
+		}
+		d.path = append(d.path, e.ID)
+		rows = d.children(e)
+		if len(rows) == 0 {
+			break
+		}
+	}
+	if d.mode == browse {
+		if d.editor.GetText() != d.current().Text {
+			d.editor.SetText(d.current().Text, false)
+		}
+	}
+}
+func (d *desk) current() entry {
+	if len(d.path) == 0 {
+		return entry{}
+	}
+	return d.cols[len(d.path)-1].selected()
+}
+func (d *desk) move(n int) {
+	if len(d.path) == 0 {
+		return
+	}
+	last := len(d.path) - 1
+	c := d.cols[last]
+	d.path[last] = c.rows[max(0, min(len(c.rows)-1, c.pos+n))].ID
+	d.rebuild()
+}
+func (d *desk) reset(s scope) {
+	d.scope = s
+	d.rebuild()
+	if d.app != nil && (s == globalScope || s == pruneScope) {
+		d.refresh()
+	}
+}
+func (d *desk) begin(e entry) {
+	d.draft = e
+	d.mode = edit
+	d.editor.SetText(e.Text, true)
+	d.editor.Focus(nil)
+}
+func (d *desk) back() {
+	d.mode = browse
+	d.editor.Blur()
+	d.editor.SetText(d.current().Text, false)
+	d.pending = nil
+}
+func (d *desk) change(e entry) bool {
+	if _, err := call(e.AtPlace.Host, request{Op: "edit", Entry: e}); err != nil {
+		d.status = err.Error()
+		return false
+	}
+	d.version++
+	e.Revision++
+	for i, v := range d.data.Entries {
+		if v.ID == e.ID {
+			d.data.Entries[i] = e
+		}
+	}
+	d.rebuild()
+	return true
+}
+func (d *desk) save() {
+	e := d.draft
+	e.Text = d.editor.GetText()
+	if strings.TrimSpace(e.Text) == "" {
+		d.status = "Write something first"
+		return
+	}
+	if e.ID != "" {
+		if !d.change(e) {
+			return
+		}
+	} else {
+		r, err := call(e.AtPlace.Host, request{Op: "add", Entry: e})
+		if err != nil {
+			d.status = err.Error()
+			return
+		}
+		d.version++
+		e.ID = r.ID
+		e.At = time.Now()
+		d.data.Entries = append([]entry{e}, d.data.Entries...)
+		if e.Parent == "" {
+			d.path = []string{e.ID}
+		} else {
+			d.path = append(d.path, e.ID)
+		}
+	}
+	d.mode = browse
+	d.editor.Blur()
+	d.rebuild()
+	d.status = "Saved"
+}
+func (d *desk) jump(e entry, op string) {
+	if e.ID == "" {
+		return
+	}
+	if dest, ok := d.data.live(e); ok {
+		if d.scope == tabScope && e.AtPlace.Tab == d.here.Tab && dest.Tab != d.here.Tab {
+			d.status = "Moved · jump from Global with g"
+			return
+		}
+	} else if op == "jump" {
+		if d.scope != globalScope {
+			d.status = "Closed · use Global to recover"
+			return
+		}
+		if d.data.Missing[e.ID] {
+			d.askDelete(e, false)
+			return
+		}
+		if e.Harness == "" && e.Parent != "" {
+			if p, ok := d.data.get(e.Parent); ok {
+				d.jump(p, "jump")
+				return
+			}
+		}
+		d.draft = e
+		d.mode = confirmRecovery
+		return
+	}
+	client := clientLabel()
+	if client == "" {
+		d.status = "Cannot identify the active Rex client"
+		return
+	}
+	if _, err := call(e.AtPlace.Host, request{Op: op, ID: e.ID, Client: client}); err != nil {
+		d.status = err.Error()
+		return
+	}
+	d.status = "Opened in Rex"
+	if op != "jump" {
+		d.version++
+		d.refresh()
+	}
+	if os.Getenv("GOD_ORIGIN") != "" {
+		if loc, err := origin(os.Getenv("REX_BLOCK")); err == nil && loc.Tab == e.AtPlace.Tab && loc.Host == e.AtPlace.Host {
+			var b struct {
+				Block struct {
+					Layer string `json:"layer_id"`
+				}
+			}
+			if rex(&b, "block", "inspect", os.Getenv("REX_BLOCK"), "--json") == nil {
+				_ = api("session.set_layer_state", map[string]string{"session_id": loc.Session, "layer_id": b.Block.Layer, "state": "minimized"}, nil)
+			}
+		}
+	}
+}
+func (d *desk) askDelete(e entry, bulk bool) {
+	if e.ID == "" || d.scope == legacyScope {
+		return
+	}
+	if len(d.data.Offline) > 0 || !d.gathered && len(cfg.Peers) > 0 {
+		d.status = "Reconnect all hosts before removing linked history"
+		return
+	}
+	if !bulk && d.scope == pruneScope && !d.data.canPrune(e.ID) {
+		d.status = "Branch has live or unverified entries"
+		return
+	}
+	if bulk {
+		var list []entry
+		for _, v := range d.data.Entries {
+			if d.data.canPrune(v.ID) {
+				list = append(list, v)
+			}
+		}
+		if len(list) == 0 {
+			d.status = "No verified branches to prune"
+			return
+		}
+		d.pending = list
+	} else {
+		d.pending = d.data.branch(e.ID)
+	}
+	d.mode = confirmDelete
+}
+func (d *desk) link(parent entry) {
+	child, ok := d.data.get(d.linking)
+	if !ok || parent.Harness == "" {
+		d.status = "Choose a receiving agent prompt"
+		return
+	}
+	for _, v := range d.data.branch(child.ID) {
+		if v.ID == parent.ID {
+			d.status = "Cannot create a loop"
+			return
+		}
+	}
+	child.Parent, child.Sender = parent.ID, parent.Harness
+	if d.change(child) {
+		d.linking = ""
+		d.status = "Parent linked"
+		d.rebuild()
+	}
+}
+func (d *desk) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
+	return d.editor.InputHandler()
+}
+func (d *desk) PasteHandler() func(string, func(tview.Primitive)) {
+	if d.mode == edit {
+		return d.editor.PasteHandler()
+	}
+	return nil
+}
+func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
+	k, c := ev.Key(), ev.Rune()
+	if k != tcell.KeyRune {
+		c = 0
+	}
+	d.status = ""
+	e := d.current()
+	switch d.mode {
+	case edit:
+		switch k {
+		case tcell.KeyCtrlS:
+			d.save()
+		case tcell.KeyEscape, tcell.KeyCtrlC:
+			if d.editor.GetText() != d.draft.Text {
+				d.mode = confirmLeave
+			} else {
+				d.back()
+			}
+		default:
+			return ev
+		}
+	case confirmLeave:
+		d.mode = edit
+		if c == 's' || k == tcell.KeyCtrlS {
+			d.save()
+		} else if c == 'd' {
+			d.back()
+		}
+	case confirmDelete:
+		if c == 'y' {
+			d.version++
+			if err := removeRecords(d.pending, d.scope == pruneScope); err != nil {
+				d.status = err.Error()
+			} else {
+				d.status = "Removed"
+			}
+		}
+		d.back()
+		d.refresh()
+	case confirmRecovery:
+		d.mode = browse
+		if c == 'y' {
+			if _, err := resumeCommand(d.draft); err == nil {
+				d.jump(d.draft, "recover")
+			} else {
+				d.status = err.Error()
+			}
+		} else if c == 'f' {
+			d.jump(d.draft, "fresh")
+		}
+	case correctSender:
+		d.mode = browse
+		if c == 'm' {
+			e.Parent, e.Sender = "", ""
+			d.change(e)
+		}
+		if c == 'u' {
+			e.Parent, e.Sender = "", "?"
+			d.change(e)
+		}
+		if c == 'p' {
+			d.linking = e.ID
+			d.reset(globalScope)
+		}
+	case showHelp, showInfo:
+		d.mode = browse
+	case browse:
+		switch {
+		case c == 'i' && e.ID != "":
+			d.mode = showInfo
+		case c == '?':
+			d.mode = showHelp
+		case d.linking != "" && (k == tcell.KeyEscape || c == 'q'):
+			d.linking = ""
+			d.rebuild()
+		case c == 'q' || k == tcell.KeyEscape || k == tcell.KeyCtrlC:
+			d.app.Stop()
+		case c == 'j' || k == tcell.KeyDown:
+			d.move(1)
+		case c == 'k' || k == tcell.KeyUp:
+			d.move(-1)
+		case c == 'h' || k == tcell.KeyLeft:
+			if len(d.path) > 1 {
+				d.path = d.path[:len(d.path)-1]
+				d.rebuild()
+			}
+		case c == 'l' || k == tcell.KeyRight:
+			if len(d.cols) > len(d.path) && len(d.path) > 0 {
+				d.path = append(d.path, d.cols[len(d.path)].selected().ID)
+				d.rebuild()
+			}
+		case k == tcell.KeyPgUp || k == tcell.KeyPgDn || k == tcell.KeyCtrlF || k == tcell.KeyCtrlB:
+			return ev
+		case c == 't':
+			d.reset(tabScope)
+		case c == 'p':
+			d.reset(paneScope)
+		case c == 'g':
+			d.reset(globalScope)
+		case c == 'a':
+			d.all = !d.all
+			d.rebuild()
+		case c == 'b':
+			d.thread = !d.thread
+			d.rebuild()
+		case c == 'r':
+			d.refresh()
+		case k == tcell.KeyEnter && d.linking != "":
+			d.link(e)
+		case c == 'v' && d.scope != legacyScope:
+			d.legacyScopeFrom, d.legacyPath = d.scope, slices.Clone(d.path)
+			d.loadLegacy()
+			d.reset(legacyScope)
+		case d.scope == legacyScope:
+			if c == 'm' && e.ID != "" && len(d.legacyPath) > 0 {
+				d.path = d.legacyPath
+				d.reset(d.legacyScopeFrom)
+				parent := d.current()
+				if parent.ID != "" && parent.ID == d.legacyPath[len(d.legacyPath)-1] {
+					d.begin(entry{Text: e.Text, Parent: parent.ID, AtPlace: parent.AtPlace, Current: parent.Current})
+				} else {
+					d.status = "Original entry unavailable"
+				}
+			} else if c == 'n' && e.ID != "" {
+				d.reset(tabScope)
+				d.begin(entry{Text: e.Text, AtPlace: d.here})
+			}
+		case c == 'x':
+			d.reset(pruneScope)
+		case c == 'D' && d.scope == pruneScope:
+			d.askDelete(e, true)
+		case c == 'n':
+			if d.scope == pruneScope {
+				d.reset(tabScope)
+			}
+			d.begin(entry{AtPlace: d.here})
+		case e.ID == "":
+			return nil
+		case c == 'm':
+			d.begin(entry{Parent: e.ID, AtPlace: e.AtPlace, Current: e.Current})
+		case c == 'e' && e.Harness == "":
+			d.begin(e)
+		case c == 'c':
+			e.Complete = !e.Complete
+			d.change(e)
+		case c == 'd':
+			d.askDelete(e, false)
+		case c == 's' && e.Harness != "":
+			d.mode = correctSender
+		case k == tcell.KeyEnter:
+			d.jump(e, "jump")
+		}
+	}
+	return nil
+}

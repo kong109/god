@@ -2,6 +2,17 @@
 local terminal = "com.superlogical.terminal"
 local label = "god-notes"
 
+local function command(cwd, ...)
+  local cmd
+  if cwd:match("^/?%a:[/\\]") or cwd:match("^\\\\") then
+    cmd = {"cmd.exe", "/d", "/c", "%USERPROFILE%\\.local\\bin\\god-notes.exe"}
+  else
+    cmd = {"sh", "-c", 'exec "$HOME/.local/bin/god-notes" "$@"', "god-notes"}
+  end
+  for _,arg in ipairs({...}) do table.insert(cmd, arg) end
+  return cmd
+end
+
 local function directory(id)
   local args = { block_id = id }
   local info = rex.block.call(terminal, "pwd", args)
@@ -51,7 +62,7 @@ end
 
 rex.action{
   name = "god_notes",
-  title = "Toggle Directory Notes",
+  title = "Toggle God Dashboard",
   category = "God",
   keywords = "god notes notebook",
   run = function(ctx)
@@ -60,6 +71,19 @@ rex.action{
     local existing = notes_layer(window, id)
     if existing then
       local restore = existing.state == "minimized"
+      if restore then
+        local cwd = directory(id)
+        for _, b in ipairs(existing.blocks) do
+          if b.label == label and cwd then
+            local cmd = command(cwd, "origin", b.block_id, id)
+            if type(rex.exec.session) == "function" then
+              rex.exec.session(cmd, {timeout=3})
+            elseif not ctx.server or ctx.server == "" then
+              rex.exec(cmd, {timeout=3})
+            end
+          end
+        end
+      end
       local result, err = rex.session.set_layer_state{
         layer_id = existing.layer_id,
         state = restore and "normal" or "minimized",
@@ -78,7 +102,7 @@ rex.action{
       layout = { block = {
         flavor = terminal .. ".shell",
         label = label,
-        options = { cwd = cwd, command = { "sh", "-c", 'exec "$HOME/.local/bin/god-notes"' } },
+        options = { cwd = cwd, command = command(cwd), env = { GOD_ORIGIN = id } },
       } },
     }
     if not layer then error(err) end
