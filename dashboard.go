@@ -68,7 +68,7 @@ type desk struct {
 	mode                         mode
 	draft                        entry
 	pending                      []entry
-	closed                       closedPlan
+	closed                       *closedReview
 	linking                      string
 	status                       string
 	refreshing                   bool
@@ -235,7 +235,7 @@ func (d *desk) refresh() {
 				}
 			})
 		}
-		data, err := gatherFor("overview")
+		data, cleanup, err := dashboardOverview()
 		d.app.QueueUpdateDraw(func() {
 			d.refreshing = false
 			if err != nil {
@@ -256,6 +256,9 @@ func (d *desk) refresh() {
 			}
 			d.gathered = true
 			d.data = data
+			if cleanup != "" {
+				d.status = cleanup
+			}
 			d.rebuild()
 		})
 	}()
@@ -522,8 +525,8 @@ func (d *desk) jump(e entry, op string) {
 			return
 		}
 	} else if op == "jump" {
-		if d.scope != globalScope {
-			d.status = "Closed · use Global to recover"
+		if d.scope >= pruneScope {
+			d.status = "Use Global to recover"
 			return
 		}
 		if d.data.Missing[e.ID] {
@@ -687,11 +690,22 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 			d.back()
 		}
 	case confirmDelete:
+		if c == 'a' && d.closed != nil {
+			if d.closed.policy == pruneDefault {
+				d.closed.policy = pruneAllClosed
+			} else {
+				d.closed.policy = pruneDefault
+			}
+			return nil
+		}
 		if c == 'y' {
+			if d.closed != nil && len(d.closed.selected()) == 0 {
+				return nil
+			}
 			d.version++
 			var err error
 			if d.closed != nil {
-				err = d.closed.apply()
+				err = d.closed.selected().apply(d.closed.policy)
 			} else {
 				err = removeRecords(d.pending, d.scope == pruneScope)
 			}
@@ -816,7 +830,11 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		case c == 'r':
 			d.refresh()
 		case k == tcell.KeyEnter && d.scope < pruneScope && !d.inList:
-			d.right()
+			if agent, closed := d.closedAgent(); closed {
+				d.jump(agent, "jump")
+			} else {
+				d.right()
+			}
 		case k == tcell.KeyEnter && d.linking != "":
 			d.link(e)
 		case c == 'v' && d.scope != legacyScope:

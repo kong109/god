@@ -120,6 +120,10 @@ func (d *desk) Draw(s tcell.Screen) {
 		d.help.draw(s, w, h)
 		return
 	}
+	if d.mode == confirmDelete && d.closed != nil {
+		d.closed.draw(s, w, h)
+		return
+	}
 	if d.home && d.mode != showInfo {
 		d.drawResume(s, w, h)
 		return
@@ -182,7 +186,7 @@ func (d *desk) Draw(s tcell.Screen) {
 	if w < 80 {
 		hint = "j/k move  h/l branch  n note  ? help"
 	}
-	sub := "t tab  p pane  g global  a all/mine  b branch  v notes  x missing  X prune all"
+	sub := "X review closed panes   D prune missing   Esc resume list"
 	if e.Summary != "" {
 		label := "See details"
 		if d.showOriginal {
@@ -198,6 +202,9 @@ func (d *desk) Draw(s tcell.Screen) {
 		}
 		if d.inList {
 			hint = "j/k move   Enter jump   h back   m attach   ? help"
+		}
+		if _, closed := d.closedAgent(); closed {
+			hint = "Enter recover   l browse   j/k move   ? help"
 		}
 		if e.Summary != "" {
 			label := "Space details"
@@ -227,11 +234,6 @@ func (d *desk) Draw(s tcell.Screen) {
 			sub = err.Error()
 		}
 	case confirmDelete:
-		if d.closed != nil {
-			sub = d.closed.summary()
-			hint = "Prune these entries?  y yes  Esc cancel"
-			break
-		}
 		names := []string{}
 		notes := 0
 		for _, v := range d.pending {
@@ -303,7 +305,11 @@ func (d *desk) drawHistory(s tcell.Screen, w, h int) {
 	}
 	printAt(s, x, 2, w-x-1, mint, "[::b]"+heading)
 	if e.ID == "" && d.mode == browse {
-		printAt(s, x, 4, w-x, muted, "n  Write a note")
+		empty := "n  Write a note"
+		if d.scope == pruneScope {
+			empty = "X  Review closed panes"
+		}
+		printAt(s, x, 4, w-x, muted, empty)
 	} else {
 		d.editor.SetRect(x, 4, w-x-1, h-7)
 		d.editor.Draw(s)

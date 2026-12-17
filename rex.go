@@ -199,12 +199,13 @@ func resumeCommand(e entry) ([]string, error) {
 	if !safeThread.MatchString(e.Thread) {
 		return nil, errors.New("no exact conversation ID available")
 	}
-	bin := cfg.Programs[e.Harness]
+	harness := e.groupKey().harness
+	bin := cfg.Programs[harness]
 	if bin == "" {
-		bin = e.Harness
+		bin = harness
 	}
 	var args []string
-	switch e.Harness {
+	switch harness {
 	case "codex":
 		args = []string{"resume", e.Thread}
 	case "agy":

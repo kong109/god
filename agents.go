@@ -190,6 +190,16 @@ func (d *desk) entryList() []entry {
 	return m.group.prompts
 }
 
+// The focused agent can have a deeper contact selected. Recover the row
+// under the cursor, even when the content pane shows another conversation.
+func (d *desk) closedAgent() (entry, bool) {
+	if d.inList || d.linking != "" || d.focus >= len(d.menus) {
+		return entry{}, false
+	}
+	e := d.menus[d.focus].group.agent
+	return e, d.rowState(e) == "closed"
+}
+
 func (d *desk) moveAgent(n int) {
 	if len(d.agents) == 0 {
 		return

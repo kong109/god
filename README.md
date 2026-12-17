@@ -25,7 +25,7 @@ The dashboard opens on your most recent conversations across all enrolled hosts.
 | Key | From Resume |
 | --- | --- |
 | **j / k** or **↓ / ↑** | Move between conversations. **Page Up / Down** moves by a screen |
-| **Enter** | Focus the Rex pane where you left it. A closed pane in Global offers recovery |
+| **Enter** | Focus the Rex pane or offer recovery if it closed |
 | **/** | Filter as you type. Mix words from the project, folder, host, branch, agent, commit subject, original prompt, summary or note. **Enter** applies the filter. **Esc** cancels typing or clears applied filters |
 | **l** or **→** | Open history at the selected prompt or note. **Esc** returns to Resume |
 | **n** | Write or edit a next step for this conversation. **Enter** saves and **Esc** cancels |
@@ -36,6 +36,7 @@ The dashboard opens on your most recent conversations across all enrolled hosts.
 | **a** | Include agent and system inputs or return to personal entries |
 | **Space** | Switch between summaries and originals across conversations |
 | **N / m** | Write an independent note here or annotate the selected entry |
+| **X** | Review closed history on all hosts. **a** includes all confirmed closed panes. **y** deletes the selection |
 | **r / ? / q** | Refresh, help or quit |
 
 Search results show one row per conversation. If a word only occurs in an older entry, the preview shows the newest matching entry. **Enter** then tries to jump to that entry and **l** opens its history. A search that matches the project or agent alone keeps the normal resume action.
@@ -78,25 +79,29 @@ A **›** beside a prompt marks a handoff or annotation. The left icon identifie
 | **Ctrl+S / Esc** | Save or go back. A changed draft offers save, discard or resume |
 | **c** | Complete or reopen just this entry |
 | **s** | Correct a prompt's sender with **m** for me, **u** for unknown or **p** to select a parent prompt and press **Enter** |
-| **Enter** | Enter the next column. In the content pane, jump to the selected entry. From Global, offer recovery if it closed |
+| **Enter** | Recover a closed agent, enter the next column or jump to the selected prompt or note |
 | **Space** | Toggle originals and summaries across entries |
 | **i** | Show IDs, host, directory and full timestamp |
 | **d** | Review the selected entry and its descendants for deletion. **y** confirms, **Esc** keeps them |
 | **x / D** | Review missing directories, then review all eligible branches for pruning |
-| **X** | Review closed blocks with missing directories or in main checkouts across all hosts. Press **y** to confirm or **Esc** to cancel |
+| **X** | Review closed history on all hosts. **a** toggles all confirmed closed panes, **y** deletes the selection and **Esc** cancels |
 | **v** | Browse old directory notes. **n** copies one to this tab, **m** attaches a copy to the prior selection |
 | **Page Up / Page Down** | Scroll text |
 | **r / ? / q** | Refresh, help or quit |
 
 When jumping to a specific prompt, **Enter** looks for the original text on the destination host, even when the preview shows a summary. For ordinary Rex scrollback it uses the matching screen row. For a recognized full-screen Codex or Claude conversation it tries up to 24 Page Up or Page Down steps, checking the visible text along the way. It never types the prompt or submits input. A missing, repeated or truncated prompt may only open the pane. Recovered conversations open at the harness's default position.
 
-Moved panes stay gray in their original tab. Use Global to follow them. When a pane closes, **Enter** in Global offers **y** to request the saved conversation by ID, or **f** to open a fresh shell in the saved directory. Recovery reuses surviving Rex containers and creates only what the selected conversation needs. The harness must still have that conversation. Recovery passes its ID to the harness and never replays the original prompt. A standalone note has no agent conversation.
+Moved panes stay gray in their original tab. Use Global to follow them. When a pane closes and its directory still exists, press **Enter** on the closed conversation, contacted agent or prompt in any scope. **y** requests the saved conversation by ID and **f** opens a fresh shell in that directory. Use **l** to browse the history without resuming. Recovery reuses surviving Rex containers and creates only what the selected conversation needs. The harness must still have that conversation. Recovery passes its ID to the harness and never replays the original prompt. A standalone note has no agent conversation.
 
-If the saved directory is missing, you can keep the history or review deletion. The **x** then **D** workflow skips branches with a live pane or an unverified directory.
+### Cleaning up closed panes
 
-**X** works from Resume or history, regardless of the tab, pane or sender filter. It prunes prompts and notes only when Rex confirms the block is gone and the saved directory is missing or belongs to the primary Git checkout. The preview counts these groups separately. Entries for existing linked worktrees stay gray so you can see which worktrees remain. The check uses the checkout type regardless of branch name. Existing directories Git cannot classify are kept. A moved, minimized or recovered block stays live. Children that survive keep their sender and lose the link to the deleted parent. Entries without a verifiable block ID and the original directory notebooks stay untouched.
+**Automatic cleanup** runs when the dashboard opens or refreshes. God removes prompts and notes only when the owning host confirms that the Rex pane has closed and the saved directory is missing. An existing folder, a permission error or an uncertain pane lookup prevents automatic removal. Moved, minimized and recovered panes stay live.
 
-The dashboard checks again before deleting. Deletion requires connectivity to enrolled hosts and affects dashboard records only. Cross-host writes are independent. If one fails, refresh and review the remaining records.
+**X** opens a review across all enrolled hosts, regardless of the current filter. The default selection includes confirmed closed panes in main Git checkouts and any with missing directories. Existing linked worktrees and other folders are kept by default. Press **a** in the review to include every confirmed closed pane, even when the default selection is empty. Press **a** again to restore the default. Check the prompt and note counts, then press **y** to delete or **Esc** to cancel. Every review starts with the default selection.
+
+**x** shows missing directories. **D** reviews eligible missing branches, skipping branches with a live pane or an unverified directory.
+
+Cleanup affects only God history. Files, worktrees, harness transcripts and original directory notebooks stay untouched. Surviving children keep their sender and lose the link to a deleted parent. God checks again before deleting and waits for all enrolled hosts to be online. Cross-host writes are independent. If one fails, refresh and review the remaining records.
 
 ## Install
 
@@ -218,7 +223,7 @@ A worker without verified launch metadata appears under All inputs with an unkno
 
 ## Hosts and storage
 
-Each host keeps its own plain-text JSON history under `$XDG_DATA_HOME/god`, defaulting to `~/.local/share/god`. Prompts can contain private information. Use `god-notes pause` and `god-notes unpause` to control local capture. Entries stay until you remove them. Back up the directory to preserve history.
+Each host keeps its own plain-text JSON history under `$XDG_DATA_HOME/god`, defaulting to `~/.local/share/god`. Prompts can contain private information. Use `god-notes pause` and `god-notes unpause` to control local capture. Back up the directory to preserve history before [automatic or manual cleanup](#cleaning-up-closed-panes).
 
 The installer records the local Rex host ID in `hosts.json`. For manual enrollment, give each host a distinct `Local.Name` and add the other hosts to its `Peers` list. Preserve the generated program paths. Use the other machine's `Local.ID` and a route accepted by `rex -S` from this machine.
 

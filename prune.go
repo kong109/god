@@ -18,20 +18,22 @@ type pruneReason string
 const (
 	missingDirectory pruneReason = "missing"
 	mainCheckout     pruneReason = "main"
+	linkedWorktree   pruneReason = "worktree"
+	otherDirectory   pruneReason = "other"
 )
 
 // The primary checkout shares its Git directory with the common directory.
 // Linked worktrees have a separate Git directory, even on the main branch.
 func classifyDirectory(dir string) pruneReason {
 	if !filepath.IsAbs(dir) {
-		return ""
+		return otherDirectory
 	}
 	info, err := os.Stat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return missingDirectory
 	}
 	if err != nil || !info.IsDir() {
-		return ""
+		return otherDirectory
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -41,13 +43,43 @@ func classifyDirectory(dir string) pruneReason {
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(strings.ToUpper(v), "GIT_") })
 	out, err := cmd.Output()
 	if err != nil {
-		return ""
+		return otherDirectory
 	}
 	parts := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
-	if len(parts) == 3 && parts[0] == "true" && filepath.IsAbs(parts[1]) && parts[1] == parts[2] {
-		return mainCheckout
+	if len(parts) != 3 || parts[0] != "true" || !filepath.IsAbs(parts[1]) || !filepath.IsAbs(parts[2]) {
+		return otherDirectory
 	}
-	return ""
+	if parts[1] != parts[2] {
+		return linkedWorktree
+	}
+	return mainCheckout
+}
+
+type prunePolicy int
+
+const (
+	pruneDefault prunePolicy = iota
+	pruneAllClosed
+	pruneMissing
+)
+
+// Use the same selection for review, revalidation and the final host write.
+// Only a host-confirmed missing block can enter either of these maps.
+func (s snapshot) eligible(policy prunePolicy) map[string]pruneReason {
+	reasons := make(map[string]pruneReason, len(s.Closed))
+	maps.Copy(reasons, s.Prunable) // Peers that predate expanded review.
+	maps.Copy(reasons, s.Closed)
+	maps.DeleteFunc(reasons, func(_ string, reason pruneReason) bool {
+		switch reason {
+		case missingDirectory:
+			return false
+		case mainCheckout:
+			return policy == pruneMissing
+		default:
+			return policy != pruneAllClosed
+		}
+	})
+	return reasons
 }
 
 // A live child keeps its sender and history even if its parent is pruned.
@@ -56,6 +88,7 @@ type pruneRow struct {
 	Block, Parent string
 	Revision      int
 	Reason        pruneReason
+	note          bool
 }
 
 type pruneGroup map[string]pruneRow
@@ -63,14 +96,35 @@ type closedPlan map[string]pruneGroup
 
 var errReviewClosed = errors.New("history or blocks changed, press X to review again")
 
-func (s snapshot) planClosed() (closedPlan, error) {
+// Only the dashboard coordinates cleanup. A host answering a read or a
+// preview cannot see children on its peers and must never delete on its own.
+func dashboardOverview() (snapshot, string, error) {
+	s, err := gatherFor("overview")
+	if err != nil || len(s.Offline) != 0 || len(s.Closed) == 0 {
+		return s, "", err
+	}
+	plan, err := s.planClosed(pruneMissing)
+	if err != nil || len(plan) == 0 {
+		return s, "", err
+	}
+	message := fmt.Sprintf("Cleared %d entries for closed panes with missing folders", len(s.Closed))
+	if err := plan.apply(pruneMissing); err != nil {
+		message = "Cleanup paused · " + err.Error()
+	}
+	// Re-read even after an interrupted write. Some hosts may have already
+	// removed records or detached surviving children.
+	s, err = gatherFor("overview")
+	return s, message, err
+}
+
+func (s snapshot) planClosed(policy prunePolicy) (closedPlan, error) {
 	if len(s.Offline) > 0 {
 		return nil, errors.New("reconnect all hosts before pruning closed blocks")
 	}
-	remove := map[string]pruneReason{}
+	remove := s.eligible(policy)
 	for _, e := range s.Entries {
-		if _, live := s.live(e); !live && e.pane() != "" && s.Prunable[e.ID] != "" {
-			remove[e.ID] = s.Prunable[e.ID]
+		if _, live := s.live(e); live || e.pane() == "" {
+			delete(remove, e.ID)
 		}
 	}
 	plan := closedPlan{}
@@ -82,45 +136,44 @@ func (s snapshot) planClosed() (closedPlan, error) {
 		if plan[host] == nil {
 			plan[host] = pruneGroup{}
 		}
-		plan[host][e.ID] = pruneRow{Block: e.pane(), Parent: e.Parent, Revision: e.Revision, Reason: remove[e.ID]}
+		plan[host][e.ID] = pruneRow{Block: e.pane(), Parent: e.Parent, Revision: e.Revision, Reason: remove[e.ID], note: e.Harness == ""}
 	}
 	return plan, nil
 }
 
+type closedReview struct {
+	normal, full closedPlan
+	policy       prunePolicy
+}
+
+func (r *closedReview) selected() closedPlan {
+	if r.policy == pruneAllClosed {
+		return r.full
+	}
+	return r.normal
+}
+
 func (d *desk) reviewClosed(s snapshot) {
-	plan, err := s.planClosed()
+	full, err := s.planClosed(pruneAllClosed)
 	if err != nil {
 		d.status = err.Error()
 		return
 	}
-	if len(plan) == 0 {
-		d.status = "No closed entries eligible to prune"
+	if len(full) == 0 {
+		d.status = "No entries with confirmed closed panes"
 		return
 	}
-	d.closed = plan
+	normal, _ := s.planClosed(pruneDefault)
+	d.closed = &closedReview{normal: normal, full: full}
 	d.mode = confirmDelete
 }
 
-func (plan closedPlan) summary() string {
-	counts := map[pruneReason]int{}
-	for _, group := range plan {
-		for _, row := range group {
-			counts[row.Reason]++
-		}
-	}
-	text := fmt.Sprintf("Global · %d missing · %d main checkout", counts[missingDirectory], counts[mainCheckout])
-	if n := counts[""]; n > 0 {
-		text += fmt.Sprintf(" · keep and unlink %d", n)
-	}
-	return text
-}
-
-func (plan closedPlan) apply() error {
+func (plan closedPlan) apply(policy prunePolicy) error {
 	now, err := gatherFor("prune-preview")
 	if err != nil {
 		return err
 	}
-	current, err := now.planClosed()
+	current, err := now.planClosed(policy)
 	if err != nil {
 		return err
 	}
@@ -128,7 +181,7 @@ func (plan closedPlan) apply() error {
 		return errReviewClosed
 	}
 	for host, group := range plan {
-		if _, err := call(host, request{Op: "prune-closed", Closed: group}); err != nil {
+		if _, err := call(host, request{Op: "prune-closed", Closed: group, Policy: policy}); err != nil {
 			p, _ := cfg.host(host)
 			return fmt.Errorf("prune interrupted on %s, refresh and review: %w", p.Name, err)
 		}

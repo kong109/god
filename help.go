@@ -26,7 +26,7 @@ var filters = []shortcut{
 	{"p / t / g", "Invoking pane, this tab or all hosts"},
 	{"a", "Switch between personal and all inputs"},
 	{"Space / i", "Switch original and summary, or show entry details"},
-	{"x / X", "Review missing folders or closed panes"},
+	{"x / X", "Review missing folders or closed panes. X then a includes all"},
 	{"v / r / q", "Browse old notes, refresh or quit"},
 }
 
@@ -34,7 +34,7 @@ var helpSections = []helpSection{
 	{"Resume", append([]shortcut{
 		{"", "PICK UP WHERE YOU LEFT OFF"},
 		{"j / k", "Choose a conversation. ↓/↑ also work"},
-		{"Enter", "Open the pane or jump to a search match"},
+		{"Enter", "Open or recover a pane, or jump to a search match"},
 		{"l / →", "Open the conversation in History"},
 		{"/", "Search work and text. Enter applies the filter"},
 		{"Esc", "Clear filters or quit if none are set"},
@@ -52,7 +52,7 @@ var helpSections = []helpSection{
 		{"j / k", "Select a conversation, menu item or entry"},
 		{"h / l", "Move a column back or forward with h/l or ←/→"},
 		{"Tab", "Advance a column and wrap to the first"},
-		{"Enter", "Open the next column or jump to the selected entry"},
+		{"Enter", "Recover a closed agent, advance a column or jump to an entry"},
 		{"PgUp/PgDn", "Scroll through long text"},
 		{"b", "Limit contacted agents to the selected prompt"},
 		{"", "ENTRIES"},
@@ -71,10 +71,12 @@ var helpSections = []helpSection{
 		{"i", "Show entry details"},
 		{"d", "Review deletion of one eligible branch"},
 		{"D", "Review all eligible missing branches"},
-		{"X", "Review closed panes across all hosts. Keep existing linked worktrees"},
+		{"X", "Review closed panes on all hosts. Keep worktrees by default"},
+		{"a", "In the X review, include all closed panes or restore defaults"},
 		{"y", "Confirm the reviewed deletion"},
 		{"Esc", "Cancel the review or return to Resume"},
 		{"r / q", "Refresh or quit"},
+		{"", "Closed panes with missing folders clear automatically on refresh."},
 		{"", "Only dashboard history is removed."},
 	}},
 	{"Old notes", []shortcut{

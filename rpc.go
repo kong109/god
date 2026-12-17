@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ type snapshot struct {
 	Live     map[string]location
 	Missing  map[string]bool
 	Prunable map[string]pruneReason `json:",omitempty"`
+	Closed   map[string]pruneReason `json:",omitempty"`
 	Work     map[string]workspace   `json:",omitempty"`
 	Activity map[string]string      `json:",omitempty"`
 	Offline  []string
@@ -50,18 +52,26 @@ func snapshotFor(op string) (snapshot, error) {
 	if err != nil {
 		return snapshot{}, err
 	}
+	if op == "prune-preview" || op == "overview" {
+		result.Closed = map[string]pruneReason{}
+	}
 	if op == "prune-preview" {
+		// Older dashboards allocate Prunable only for previews and select
+		// every ID in it. Keep it limited to the original default selection.
 		result.Prunable = map[string]pruneReason{}
 	}
 	checkouts := map[string]pruneReason{}
 	checked := map[string]bool{}
 	for _, e := range j.Entries {
 		dir := e.AtPlace.Dir
-		if op == "prune-preview" && e.AtPlace.Host == cfg.Local.ID && absent[e.pane()] {
+		closed := e.AtPlace.Host == cfg.Local.ID && absent[e.pane()]
+		if op == "prune-preview" && closed {
 			if _, ok := checkouts[dir]; !ok {
 				checkouts[dir] = classifyDirectory(dir)
 			}
-			if reason := checkouts[dir]; reason != "" {
+			reason := checkouts[dir]
+			result.Closed[e.ID] = reason
+			if reason == missingDirectory || reason == mainCheckout {
 				result.Prunable[e.ID] = reason
 			}
 		}
@@ -77,6 +87,9 @@ func snapshotFor(op string) (snapshot, error) {
 		}
 		if checked[dir] {
 			result.Missing[e.ID] = true
+			if op == "overview" && closed && filepath.IsAbs(dir) {
+				result.Closed[e.ID] = missingDirectory
+			}
 		}
 	}
 	if op == "overview" {
@@ -134,7 +147,8 @@ type request struct {
 	Entry                             entry
 	Pending                           pending
 	Remove                            map[string]int
-	Closed                            pruneGroup `json:",omitempty"`
+	Closed                            pruneGroup  `json:",omitempty"`
+	Policy                            prunePolicy `json:",omitempty"`
 	Prune                             bool
 	Relay                             bool
 	FocusOnly                         bool `json:",omitempty"`
@@ -245,7 +259,7 @@ func handle(q request) (response, error) {
 		if err != nil {
 			return r, err
 		}
-		return r, updateBook(func(j *journal) error { return j.pruneClosed(q.Closed, now.Prunable) })
+		return r, updateBook(func(j *journal) error { return j.pruneClosed(q.Closed, now.eligible(q.Policy)) })
 	case "remove":
 		if q.Prune {
 			now, err := snapshotHere()
@@ -374,6 +388,9 @@ func gatherFor(op string) (snapshot, error) {
 			}
 			for id, v := range r.Data.Prunable {
 				s.Prunable[id] = v
+			}
+			for id, v := range r.Data.Closed {
+				s.Closed[id] = v
 			}
 			for id, v := range r.Data.Missing {
 				s.Missing[id] = v

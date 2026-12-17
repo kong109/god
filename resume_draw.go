@@ -406,17 +406,18 @@ func (d *desk) drawResume(s tcell.Screen, w, h int) {
 	d.resumeFooter(s, w, h)
 }
 
+func count(n int, unit string) string {
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
+}
+
 func (d *desk) resumeFooter(s tcell.Screen, w, h int) {
 	action := "resume"
 	sub := ""
 	if len(d.menus) > 0 {
 		m := d.menus[0]
-		count := func(n int, unit string) string {
-			if n != 1 {
-				unit += "s"
-			}
-			return fmt.Sprintf("%d %s", n, unit)
-		}
 		sub = count(len(m.group.prompts), "prompt") + " · " + count(len(m.group.notes), "note")
 		if len(m.contacts) > 0 {
 			sub += " · " + count(len(m.contacts), "agent") + " contacted"
@@ -454,9 +455,6 @@ func (d *desk) resumeFooter(s tcell.Screen, w, h int) {
 	}
 	shade := muted
 	switch d.mode {
-	case confirmDelete:
-		sub, shade = d.closed.summary(), amber
-		hint = "Prune these entries?   y yes   Esc keep"
 	case confirmRecovery:
 		sub, shade = "Pane closed · reopen the saved conversation?", amber
 		hint = "y resume thread   f fresh shell   Esc cancel"

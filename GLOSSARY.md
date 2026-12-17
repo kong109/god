@@ -9,4 +9,4 @@
 - **Global** — The combined history on enrolled, reachable hosts. _Avoid_ implying every machine is online.
 - **Complete** — Work explicitly marked finished by a person or agent, independently of related entries. _Avoid_ closed or offline.
 - **Recovery** — Resuming a saved conversation in a replacement pane. _Avoid_ replay.
-- **Pruning** — Reviewing and removing history associated with confirmed missing worktrees. _Avoid_ automatic deletion.
+- **Pruning** — Removing God history for closed panes. Automatic pruning requires a confirmed missing directory. Broader cleanup requires a review and confirmation.
