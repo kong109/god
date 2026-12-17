@@ -74,13 +74,15 @@ rex.action{
       if restore then
         local cwd = directory(id)
         for _, b in ipairs(existing.blocks) do
-          if b.label == label and cwd then
-            local cmd = command(cwd, "origin", b.block_id, id)
+          if b.label == label then
+            local cmd = command(cwd or directory(b.block_id) or "", "origin", b.block_id, id)
+            local saved, err
             if type(rex.exec.session) == "function" then
-              rex.exec.session(cmd, {timeout=3})
+              saved, err = rex.exec.session(cmd, {timeout=3})
             elseif not ctx.server or ctx.server == "" then
-              rex.exec(cmd, {timeout=3})
+              saved, err = rex.exec(cmd, {timeout=3})
             end
+            if not saved or not saved.ok then error(err or "Could not update the dashboard's invoking pane") end
           end
         end
       end

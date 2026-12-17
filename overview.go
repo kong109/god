@@ -66,17 +66,26 @@ type programRecord struct {
 	Updated        time.Time `json:"updated_at"`
 }
 
+func harnessName(name string) string {
+	name = strings.TrimSuffix(strings.ToLower(name), ".exe")
+	switch name {
+	case "claude-code":
+		return "claude"
+	case "antigravity":
+		return "agy"
+	}
+	if _, ok := agentNames[name]; ok {
+		return name
+	}
+	return ""
+}
+
 func (r programRecord) activity(e entry) string {
 	name := r.Effective
 	if name == "" {
 		name = r.App
 	}
-	switch name {
-	case "claude-code":
-		name = "claude"
-	case "antigravity":
-		name = "agy"
-	}
+	name = harnessName(name)
 	// A nested tool in the same pane can have its own status. An earlier
 	// turn's state isn't evidence about a new request.
 	if r.ID != "" || name != e.Harness || r.Updated.Before(e.At.Add(-3*time.Second)) {

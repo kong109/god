@@ -370,35 +370,6 @@ func (d *desk) drawResume(s tcell.Screen, w, h int) {
 	label(s, 10, 0, w-12-size, ink, true, "Resume    "+filters)
 	label(s, w-size-1, 0, size, color, false, notice)
 	fill(s, 0, h-1, w, 1, panel)
-	if d.mode == showHelp {
-		help := []string{
-			"RESUME",
-			"j/k   Choose a conversation     Enter   Open in Rex",
-			"l     Browse prompts, notes and contacted agents",
-			"Esc   Return here from history or clear filters",
-			"/     Find a project, branch, agent, prompt or note",
-			"n     Leave or edit a next step    c   Finish the step",
-			"N     Independent note here        m   Annotate request",
-			"Space Switch summaries and originals   i   Entry details",
-			"",
-			"FILTERS",
-			"t   This tab    p   This pane    g   All hosts",
-			"a   Include agent inputs    o   Open panes only",
-			"f   Next steps only    !   Next waiting agent    r   Refresh",
-			"",
-			"x   Missing folders    X   Review closed panes for pruning",
-			"v   Old directory notes    q   Quit",
-		}
-		for i, line := range help[:min(len(help), h-2)] {
-			shade := ink
-			if i == 0 || line == "FILTERS" {
-				shade = mint
-			}
-			label(s, 2, i+1, w-4, shade, shade == mint, line)
-		}
-		printAt(s, 2, h-1, w-3, mint, "Press any key to return")
-		return
-	}
 	d.pageLines = 1
 	if len(d.agents) == 0 {
 		title, hint := "No conversations yet", "Send a prompt in Rex or press n to write a note here."
@@ -407,6 +378,13 @@ func (d *desk) drawResume(s tcell.Screen, w, h int) {
 			title, hint = "No matches", "Esc clears filters"
 		case d.scope == paneScope:
 			title, hint = "No captured prompts in this pane", "New agent sessions load hooks. N saves a note here."
+			if d.hereAgent != "" {
+				title = agentNames[d.hereAgent] + " is running here"
+				hint = "No captured prompts yet. If you started this agent before installing God, restart or resume it to load hooks."
+				if d.data.Paused {
+					hint = "Capture is paused on this host."
+				}
+			}
 		case d.scope != globalScope:
 			title, hint = "Nothing here yet", "g shows conversations across all hosts"
 		case d.hidden > 0:
@@ -415,7 +393,7 @@ func (d *desk) drawResume(s tcell.Screen, w, h int) {
 			title, hint = "Checking your hosts…", ""
 		}
 		label(s, 3, h/2-1, w-5, ink, true, title)
-		paragraph(s, 3, h/2+1, w-5, 2, hint)
+		paragraph(s, 3, h/2+1, w-5, min(3, h-3-h/2), hint)
 	} else {
 		x := 2
 		if w >= 68 && h >= 12 {

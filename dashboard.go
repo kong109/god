@@ -38,10 +38,12 @@ func (c column) selected() entry {
 type desk struct {
 	*tview.Box
 	resumeView
+	help                         helpView
 	art                          *artwork
 	app                          *tview.Application
 	editor                       *tview.TextArea
 	here                         location
+	hereAgent                    string
 	version                      int
 	showOriginal                 bool
 	gathered, incoming           bool
@@ -117,8 +119,8 @@ func dashboard() error {
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
-		ticker := time.NewTicker(time.Second)
-		var last, history, restored time.Time
+		ticker := time.NewTicker(250 * time.Millisecond)
+		var last, history, restored, probe time.Time
 		modified := func(path string) time.Time {
 			if st, err := os.Stat(path); err == nil {
 				return st.ModTime()
@@ -129,11 +131,21 @@ func dashboard() error {
 		for {
 			stamp := modified(filepath.Join(rootDir(), "history.json"))
 			wake := modified(originFile(block))
-			if !wake.Equal(restored) || !stamp.Equal(history) || time.Since(last) > 30*time.Second {
+			if !wake.Equal(restored) {
+				d.app.QueueUpdateDraw(func() {
+					if d.mode == browse {
+						d.syncInvokingPane()
+						restored = wake
+						last = time.Time{}
+					}
+				})
+			}
+			if time.Since(probe) >= time.Second && (!stamp.Equal(history) || time.Since(last) > 30*time.Second) {
+				probe = time.Now()
 				if !floating || !minimized(block) {
 					d.app.QueueUpdateDraw(func() {
 						if d.mode == browse && !d.refreshing {
-							last, history, restored = time.Now(), stamp, wake
+							last, history = time.Now(), stamp
 							d.refresh()
 						}
 					})
@@ -161,6 +173,48 @@ func (d *desk) loadLegacy() {
 		d.legacy = append(d.legacy, entry{ID: digest(d.old.dir + n.Created.String()), Text: n.Text, At: n.Created, AtPlace: location{Dir: d.old.dir, Host: d.here.Host}})
 	}
 }
+
+// Restoring a floating dashboard can change the invoking pane without
+// changing the tab. Apply that change before a keystroke can target the old
+// selection, even if the previous cross-host refresh is still in flight.
+func (d *desk) syncInvokingPane() {
+	if os.Getenv("GOD_ORIGIN") == "" {
+		return
+	}
+	id := actualBlock()
+	if id == "" || id == d.here.Block {
+		return
+	}
+	loc := d.here
+	loc.Block, loc.Dir = id, ""
+	proc, _ := foreground(id)
+	d.setOrigin(loc, proc)
+}
+
+func (d *desk) setOrigin(loc location, proc foregroundProcess) {
+	if filepath.IsAbs(proc.Cwd) {
+		loc.Dir = proc.Cwd
+	}
+	if loc.Dir != d.here.Dir {
+		d.legacy = nil
+		d.old = store{}
+		if loc.Dir != "" {
+			if st, err := openStore(rootDir(), loc.Dir); err == nil {
+				d.old = st
+				d.loadLegacy()
+			}
+		}
+	}
+	if loc.Block != d.here.Block && d.scope == paneScope {
+		d.menus, d.path = nil, nil
+		d.focus, d.inList, d.onlyFrom = 0, false, ""
+		d.rootKey = agentKey{}
+	}
+	d.here = loc
+	d.hereAgent = harnessName(proc.Name)
+	d.rebuild()
+}
+
 func (d *desk) refresh() {
 	if d.refreshing {
 		return
@@ -170,10 +224,16 @@ func (d *desk) refresh() {
 	go func() {
 		orig := actualBlock()
 		loc, locErr := origin(orig)
-		if os.Getenv("GOD_ORIGIN") != "" && locErr == nil {
-			if proc, err := foreground(orig); err == nil && filepath.IsAbs(proc.Cwd) {
-				loc.Dir = proc.Cwd
+		if locErr == nil {
+			var proc foregroundProcess
+			if os.Getenv("GOD_ORIGIN") != "" {
+				proc, _ = foreground(orig)
 			}
+			d.app.QueueUpdateDraw(func() {
+				if d.mode == browse && orig == actualBlock() {
+					d.setOrigin(loc, proc)
+				}
+			})
 		}
 		data, err := gatherFor("overview")
 		d.app.QueueUpdateDraw(func() {
@@ -188,17 +248,6 @@ func (d *desk) refresh() {
 			}
 			if d.mode != browse {
 				return
-			}
-			if locErr == nil && loc != d.here {
-				if loc.Dir != d.here.Dir {
-					d.legacy = nil
-					if st, err := openStore(rootDir(), loc.Dir); err == nil {
-						d.old = st
-						d.loadLegacy()
-					}
-				}
-				d.here = loc
-				d.path = nil
 			}
 			// The first local snapshot arrives before the other hosts. Start on
 			// the newest conversation unless the user already picked one.
@@ -609,6 +658,9 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		d.lineKey(ev)
 		return nil
 	}
+	if d.mode == browse {
+		d.syncInvokingPane()
+	}
 	if d.home && d.mode == browse && d.resumeKey(k, c) {
 		return nil
 	}
@@ -676,7 +728,9 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 			d.linking = e.ID
 			d.reset(globalScope)
 		}
-	case showHelp, showInfo:
+	case showHelp:
+		d.mode = d.help.key(k, c)
+	case showInfo:
 		d.mode = browse
 	case browse:
 		switch {
@@ -687,6 +741,7 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		case c == 'i' && e.ID != "":
 			d.mode = showInfo
 		case c == '?':
+			d.help = d.currentHelp()
 			d.mode = showHelp
 		case d.linking != "" && (k == tcell.KeyEscape || c == 'q'):
 			d.linking = ""

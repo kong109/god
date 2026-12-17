@@ -2,6 +2,8 @@
 
 A standalone Rex dashboard for prompts, handoffs and notes. Type `/god` in your shell or press **⇧⌘J** in Rex. The shortcut opens one floating dashboard in the current tab. Press it again to minimize, then again to restore your draft and use the invoking pane as the pane filter.
 
+Press **?** in any browser view to open the same keyboard guide. **Tab** or **h / l** switches sections, **j / k** scrolls, and **Esc** returns to your selection. The standalone directory notebook has its own section.
+
 ## Resume work
 
 The dashboard opens on your most recent conversations across all enrolled hosts. Scan the project, topic, agent and time since the last entry. The selected conversation shows your last request, earlier requests, any next step and the latest note. You can use it without writing anything.
@@ -96,7 +98,7 @@ The dashboard checks again before deleting. Deletion requires connectivity to en
 
 ## Install
 
-Use Go 1.22 or later. Inside a Rex terminal on each participating account, run the following from a checkout.
+Use Go 1.22 or later. Inside a Rex terminal, run these commands from the God checkout on your main machine.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
@@ -129,6 +131,30 @@ Installation adds two Rex actions, the keyboard shortcut, the `god` and `god-sen
 | OpenCode | `~/.config/opencode/plugins/god-notes.js` |
 
 Capture requires a Rex block in the hook environment. For OpenCode v2, launch with `opencode --standalone` for a server tied to the invoking pane. A shared or detached server may lack the right pane identity. Only new submissions exposed by harness hooks are captured. A native subagent that emits no input event cannot be traced through that hook.
+
+If **p** identifies a running harness with no captured prompts, check that the hook is enabled. For an agent started before installation, restart the harness and resume the conversation. In Codex, review the God command under `/hooks` and use `codex resume` from the shell. The next submission should appear in the pane. God does not import old transcripts.
+
+### Install on Rex remotes
+
+Local installation only changes the local account. To set up other machines, use the installed command from your main machine. Each target must already be reachable by a Rex label. Use only accounts you trust with your prompts and dashboard actions.
+
+```sh
+god-notes install-remote                         # List available labels
+god-notes install-remote --dry-run --all         # Preview platforms and builds
+god-notes install-remote build studio             # Install on two named hosts
+god-notes install-remote --back laptop build      # Also enroll laptop on build
+god-notes doctor                                 # Check the dashboard connections
+```
+
+Replace the example labels with yours. With the shell alias, `/god install-remote build` works too. Put options before the host names. **`--all` without `--dry-run` installs on every listed Rex host.** An empty server gets a temporary Rex session for the operation, including previews. The installer closes that session afterward.
+
+The command verifies each Rex host ID, stages a matching binary, checks its SHA-256 and runs the local installer on the destination. It installs the Rex actions, shortcut, skills and six capture adapters. After the remote dashboard answers a test request, God saves its route on the main machine. Run the same command again to update a host. A failed target is reported separately.
+
+For a different operating system or CPU, God builds locally from the checkout recorded by `god-notes install`. Use `--source /path/to/god` to choose another checkout. The remote needs Rex, with session execution and file copies enabled. Supported platforms are macOS, Linux and Windows on x86-64 and ARM64. Go is only needed on the build machine.
+
+Use `--back LABEL` if the remote already has a Rex route to your main machine under that label. God checks the return host ID before installing. Existing routes are preserved. Additional peers and relay routes can be configured under [Hosts and storage](#hosts-and-storage).
+
+Each account keeps its own history, logins and summary settings. Review the Codex hook on each new account and start fresh harness sessions. Add the shell alias there if desired.
 
 ## Ignore an agent
 
@@ -190,7 +216,7 @@ A worker without verified launch metadata appears under All inputs with an unkno
 
 Each host keeps its own plain-text JSON history under `$XDG_DATA_HOME/god`, defaulting to `~/.local/share/god`. Prompts can contain private information. Use `god-notes pause` and `god-notes unpause` to control local capture. Entries stay until you remove them. Back up the directory to preserve history.
 
-The installer records the local Rex host ID in `hosts.json`. Give each host a distinct `Local.Name` and add the other hosts to its `Peers` list. Preserve the generated program paths. Use the other machine's `Local.ID` and a route accepted by `rex -S` from this machine.
+The installer records the local Rex host ID in `hosts.json`. For manual enrollment, give each host a distinct `Local.Name` and add the other hosts to its `Peers` list. Preserve the generated program paths. Use the other machine's `Local.ID` and a route accepted by `rex -S` from this machine.
 
 ```json
 {

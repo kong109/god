@@ -37,7 +37,9 @@ god-notes summaries retry|backfill    Retry failed or summarize all unsummarized
 god-notes pause|unpause        Turn local prompt capture off or on
 god-notes repair-senders [--apply]    Preview or apply sender corrections on this host
 god-notes doctor               Check the enrolled hosts
-god-notes install              Install the Rex action and independent adapters`
+god-notes install              Install the Rex action and independent adapters
+god-notes install-remote [--dry-run] [--back LABEL] [--source DIR] HOST...
+                               List targets with no arguments. Use --all for all Rex hosts`
 
 func run(args []string) error {
 	if err := readSettings(); err != nil {
@@ -67,7 +69,21 @@ func run(args []string) error {
 	case "ignore":
 		return ignore(args)
 	case "install":
-		return install()
+		if len(args) != 0 {
+			return errors.New("use god-notes install-remote HOST for remote accounts")
+		}
+		if godSource(cwd) {
+			cfg.Source = cwd
+		}
+		if err := install(); err != nil {
+			return err
+		}
+		fmt.Println("To set up other Rex hosts, run god-notes install-remote")
+		return nil
+	case "install-remote":
+		return installRemote(args)
+	case "__receive-install":
+		return receiveInstall(args)
 	case "origin":
 		return recordOrigin(args)
 	case "rpc":

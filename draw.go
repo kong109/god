@@ -44,6 +44,10 @@ func (u *ui) Draw(s tcell.Screen) {
 		printAt(s, 0, 0, w, amber, "Enlarge to 38 × 7 to view notes")
 		return
 	}
+	if u.mode == showHelp {
+		u.help.draw(s, w, h)
+		return
+	}
 	left := 24
 	layout := "2006-01-02  15:04:05"
 	if w < 64 {
@@ -116,9 +120,9 @@ func (u *ui) Draw(s tcell.Screen) {
 		printAt(s, 1, h-2, w-2, amber, tview.Escape(u.message))
 	}
 	fill(s, 0, h-1, w, 1, panel)
-	hint := "n new    j/k move    ↵ edit    d delete    r reload    q quit"
-	if w < 64 {
-		hint = "n new  j/k ↕  ↵ edit  d del  q quit"
+	hint := "n new   j/k move   ↵ edit   d delete   r reload   ? help   q quit"
+	if w < 68 {
+		hint = "n new  j/k  ↵ edit  d del  ? help"
 	}
 	switch u.mode {
 	case edit:

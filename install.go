@@ -31,6 +31,11 @@ func put(path, text string) error {
 	if string(old) == text {
 		return nil
 	}
+	return writeText(path, text)
+}
+
+func writeText(path, text string) error {
+	var err error
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -148,9 +153,6 @@ func install() error {
 	if cfg.Local.Name == "" {
 		cfg.Local.Name = "local"
 	}
-	if err = saveJSON(join(rootDir(), "hosts.json"), cfg); err != nil {
-		return err
-	}
 	for _, name := range []string{"god-notes.lua", "god-history.lua"} {
 		if err = put(join(rexdir, name), asset("rex/"+name)); err != nil {
 			return err
@@ -231,6 +233,9 @@ func install() error {
 		if err = put(join(home, d, "god-send", "SKILL.md"), asset("assets/SKILL.md")); err != nil {
 			return err
 		}
+	}
+	if err = saveJSON(join(rootDir(), "hosts.json"), cfg); err != nil {
+		return err
 	}
 	cacheArtwork()
 	fmt.Println("Installed standalone adapters on", cfg.Local.Name)

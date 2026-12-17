@@ -21,6 +21,7 @@ type settings struct {
 	Local    peer
 	Peers    []peer
 	Rex      string
+	Source   string `json:",omitempty"`
 	Programs map[string]string
 }
 
@@ -160,10 +161,9 @@ func recordOrigin(args []string) error {
 	if len(args) != 2 || !strings.HasPrefix(args[0], "block:") || !strings.HasPrefix(args[1], "block:") {
 		return errors.New("invalid origin")
 	}
-	if err := os.MkdirAll(rootDir(), 0700); err != nil {
-		return err
-	}
-	return os.WriteFile(originFile(args[0]), []byte(args[1]), 0600)
+	// Each restore wakes the dashboard, even when the origin is unchanged.
+	// Readers must see the old or new block ID, never a truncated file.
+	return writeText(originFile(args[0]), args[1])
 }
 func clientLabel() string {
 	var b struct{ Block struct{ Owner string } }

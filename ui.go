@@ -18,6 +18,7 @@ const (
 )
 
 type ui struct {
+	help helpView
 	*tview.Box
 	app                *tview.Application
 	db                 store
@@ -148,8 +149,13 @@ func (u *ui) key(ev *tcell.EventKey) *tcell.EventKey {
 		default:
 			return ev
 		}
+	case showHelp:
+		u.mode = u.help.key(key, ch)
 	case browse:
 		switch {
+		case ch == '?':
+			u.help = helpView{section: helpNotebook}
+			u.mode = showHelp
 		case ch == 'q' || key == tcell.KeyCtrlC || key == tcell.KeyEscape:
 			u.app.Stop()
 		case ch == 'n' || ch == 'a' || key == tcell.KeyCtrlN:

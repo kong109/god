@@ -116,6 +116,10 @@ func (d *desk) Draw(s tcell.Screen) {
 		printAt(s, 0, 0, w, amber, "Enlarge to 40 × 9")
 		return
 	}
+	if d.mode == showHelp {
+		d.help.draw(s, w, h)
+		return
+	}
 	if d.home && d.mode != showInfo {
 		d.drawResume(s, w, h)
 		return
@@ -153,13 +157,6 @@ func (d *desk) Draw(s tcell.Screen) {
 		host, _ := cfg.host(e.AtPlace.Host)
 		for i, line := range []string{"ENTRY  " + e.At.Local().Format("2006-01-02 15:04:05 MST"), "ID         " + e.ID, "Parent     " + e.Parent, "Host       " + host.Name, "Session    " + e.AtPlace.Session, "Tab        " + e.AtPlace.Tab, "Pane       " + e.AtPlace.Block, "Current    " + e.pane(), "Route      " + e.route(), "Thread     " + e.Thread, "Directory  " + e.AtPlace.Dir, "Press any key to return"} {
 			printAt(s, 2, i+1, w-3, ink, tview.Escape(line))
-		}
-		return
-	}
-	if d.mode == showHelp {
-		help := []string{"HISTORY   Esc return to Resume", "j/k select    l / Enter open    h back", "Prompts / Notes / contacted agents", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n agent note   m annotate   e edit note", "N independent note in invoking pane", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "X prune closed · missing dirs + main", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "Space  See details / Codex summary", "Press any key to return"}
-		for i, line := range help {
-			printAt(s, 2, i+1, w-3, ink, line)
 		}
 		return
 	}
