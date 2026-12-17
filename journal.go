@@ -30,6 +30,7 @@ type entry struct {
 	AtPlace                 location
 	Harness, Thread, Sender string
 	NoteAgent               string `json:",omitempty"`
+	Next                    bool   `json:",omitempty"`
 	Text                    string
 	Complete                bool
 	Revision                int

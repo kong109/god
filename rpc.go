@@ -16,6 +16,8 @@ type snapshot struct {
 	Live     map[string]location
 	Missing  map[string]bool
 	Prunable map[string]pruneReason `json:",omitempty"`
+	Work     map[string]workspace   `json:",omitempty"`
+	Activity map[string]string      `json:",omitempty"`
 	Offline  []string
 	Paused   bool
 }
@@ -72,6 +74,9 @@ func snapshotFor(op string) (snapshot, error) {
 			result.Missing[e.ID] = true
 		}
 	}
+	if op == "overview" {
+		result.describe(j.Active)
+	}
 	return result, nil
 }
 func (s snapshot) get(id string) (entry, bool) {
@@ -127,6 +132,7 @@ type request struct {
 	Closed                            pruneGroup `json:",omitempty"`
 	Prune                             bool
 	Relay                             bool
+	FocusOnly                         bool `json:",omitempty"`
 	Enable                            bool
 	Known                             ignoreSet `json:",omitempty"`
 }
@@ -208,7 +214,7 @@ func handle(q request) (response, error) {
 		return r, err
 	case "ping":
 		return r, nil
-	case "read", "prune-preview":
+	case "read", "prune-preview", "overview":
 		data, err := snapshotFor(q.Op)
 		r.Data = data
 		return r, err
@@ -322,7 +328,7 @@ func handle(q request) (response, error) {
 		if err := jump(to, q.Client); err != nil {
 			return r, err
 		}
-		if ok && q.Op == "jump" {
+		if ok && q.Op == "jump" && !q.FocusOnly {
 			r.Scrolled = j.scrollPrompt(*e, to, q.Client)
 		}
 		return r, nil
@@ -352,6 +358,12 @@ func gatherFor(op string) (snapshot, error) {
 				return
 			}
 			s.Entries = append(s.Entries, r.Data.Entries...)
+			for key, v := range r.Data.Work {
+				s.Work[key] = v
+			}
+			for id, v := range r.Data.Activity {
+				s.Activity[id] = v
+			}
 			for b, v := range r.Data.Live {
 				s.Live[b] = v
 			}

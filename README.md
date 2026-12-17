@@ -2,7 +2,49 @@
 
 A standalone Rex dashboard for prompts, handoffs and notes. Type `/god` in your shell or press **⇧⌘J** in Rex. The shortcut opens one floating dashboard in the current tab. Press it again to minimize, then again to restore your draft and use the invoking pane as the pane filter.
 
-The first column lists conversations by latest activity. Each row shows the agent, project, time and a short identifier. The same harness can appear several times. A conversation follows a resumed agent to its new block. If a harness supplies no conversation ID, the dashboard groups its entries by pane.
+## Resume work
+
+The dashboard opens on your most recent conversations across all enrolled hosts. Scan the project, topic, agent and time since the last entry. The selected conversation shows your last request, earlier requests, any next step and the latest note. You can use it without writing anything.
+
+```text
+  /god    Resume    All hosts · Mine
+  RECENT    1 / 2               │
+                                │  ⬡  web / checkout  ·  Codex          idle
+▌ ⬡  web / checkout         8m  │  laptop  ·  fix-checkout  ·  worktree
+▌ → Try a declined card         │  /work/checkout
+▌ Codex · here            idle  │
+                                │  NEXT STEP    n edit   c done
+  ✳  docs                  1h  │  Try a declined card
+  Review the install guide      │
+  Claude · desktop     working  │  LAST REQUEST   Wed 15:19  ·  summary
+                                │  Handle payment retries after a timeout.
+```
+
+| Key | From Resume |
+| --- | --- |
+| **j / k** or **↓ / ↑** | Move between conversations. **Page Up / Down** moves by a screen |
+| **Enter** | Focus the Rex pane where you left it. A closed pane in Global offers recovery |
+| **/** | Filter as you type. Mix words from the project, folder, host, branch, agent, commit subject, original prompt, summary or note. **Enter** applies the filter. **Esc** cancels typing or clears applied filters |
+| **l** or **→** | Open history at the selected prompt or note. **Esc** returns to Resume |
+| **n** | Write or edit a next step for this conversation. **Enter** saves and **Esc** cancels |
+| **c** | Finish the next step. The completed note stays in history |
+| **f / o** | Toggle conversations with next steps or open panes only |
+| **!** | Select the next conversation where Rex reports a request for input |
+| **p / t / g** | Invoking pane, current tab or all hosts |
+| **a** | Include agent and system inputs or return to personal entries |
+| **Space** | Switch between summaries and originals across conversations |
+| **N / m** | Write an independent note here or annotate the selected entry |
+| **r / ? / q** | Refresh, help or quit |
+
+Search results show one row per conversation. If a word only occurs in an older entry, the preview shows the newest matching entry. **Enter** then tries to jump to that entry and **l** opens its history. A search that matches the project or agent alone keeps the normal resume action.
+
+Rex activity is a hint about the current turn. **Idle** says nothing about whether you consider the task complete. **Open** means the pane exists without a verified activity report. **Pane reused** means another conversation was last recorded there. Enter opens the current pane. Gray rows retain closed, moved or missing work for review.
+
+The owning host checks recent folders for Git project, worktree, branch and latest commit information. A commit belongs to the checkout and could be anyone's work. Plain folders still show their directory. Each refresh checks up to 24 folders and 24 active panes per host within a short time limit. These details are temporary and stay out of the journal and summary requests.
+
+## Conversation history
+
+Each row identifies an agent conversation by project, time and a short identifier. A conversation follows a resumed agent to its new block. If a harness supplies no conversation ID, the dashboard groups its entries by pane.
 
 ```text
  /god    local   Mine   Conversation
@@ -17,9 +59,9 @@ The first column lists conversations by latest activity. Each row shows the agen
 
 Select **Prompts** or **Notes** to see that list in the content pane. Beneath those choices, **Contacted** lists the conversations the agent sent work to. Selecting one opens its own menu, recursively. On narrow screens the root stays pinned and the middle columns follow the selection.
 
-**Mine** starts with personal conversations and independent notes in the tab. **a** reveals all inputs. A **›** beside a prompt marks a handoff or annotation. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
+**Mine** shows personal conversations and independent notes in the current scope. **a** reveals all inputs. A **›** beside a prompt marks a handoff or annotation. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
 
-## Controls
+### History controls
 
 | Key | Action |
 | --- | --- |
@@ -42,13 +84,13 @@ Select **Prompts** or **Notes** to see that list in the content pane. Beneath th
 | **Page Up / Page Down** | Scroll text |
 | **r / ? / q** | Refresh, help or quit |
 
-**Enter** looks for the original text on the destination host, even when the preview shows a summary. For ordinary Rex scrollback it uses the matching screen row. For a recognized full-screen Codex or Claude conversation it tries up to 24 Page Up or Page Down steps, checking the visible text along the way. It never types the prompt or submits input. A missing, repeated or truncated prompt may only open the pane. Recovered conversations open at the harness's default position.
+When jumping to a specific prompt, **Enter** looks for the original text on the destination host, even when the preview shows a summary. For ordinary Rex scrollback it uses the matching screen row. For a recognized full-screen Codex or Claude conversation it tries up to 24 Page Up or Page Down steps, checking the visible text along the way. It never types the prompt or submits input. A missing, repeated or truncated prompt may only open the pane. Recovered conversations open at the harness's default position.
 
 Moved panes stay gray in their original tab. Use Global to follow them. When a pane closes, **Enter** in Global offers **y** to request the saved conversation by ID, or **f** to open a fresh shell in the saved directory. Recovery reuses surviving Rex containers and creates only what the selected conversation needs. The harness must still have that conversation. Recovery passes its ID to the harness and never replays the original prompt. A standalone note has no agent conversation.
 
 If the saved directory is missing, you can keep the history or review deletion. The **x** then **D** workflow skips branches with a live pane or an unverified directory.
 
-**X** works from any dashboard history view, regardless of the tab, pane or sender filter. It prunes prompts and notes only when Rex confirms the block is gone and the saved directory is missing or belongs to the primary Git checkout. The preview counts these groups separately. Entries for existing linked worktrees stay gray so you can see which worktrees remain. The check uses the checkout type regardless of branch name. Existing directories Git cannot classify are kept. A moved, minimized or recovered block stays live. Children that survive keep their sender and lose the link to the deleted parent. Entries without a verifiable block ID and the original directory notebooks stay untouched.
+**X** works from Resume or history, regardless of the tab, pane or sender filter. It prunes prompts and notes only when Rex confirms the block is gone and the saved directory is missing or belongs to the primary Git checkout. The preview counts these groups separately. Entries for existing linked worktrees stay gray so you can see which worktrees remain. The check uses the checkout type regardless of branch name. Existing directories Git cannot classify are kept. A moved, minimized or recovered block stays live. Children that survive keep their sender and lose the link to the deleted parent. Entries without a verifiable block ID and the original directory notebooks stay untouched.
 
 The dashboard checks again before deleting. Deletion requires connectivity to enrolled hosts and affects dashboard records only. Cross-host writes are independent. If one fails, refresh and review the remaining records.
 

@@ -37,6 +37,7 @@ func (c column) selected() entry {
 
 type desk struct {
 	*tview.Box
+	resumeView
 	art                          *artwork
 	app                          *tview.Application
 	editor                       *tview.TextArea
@@ -78,6 +79,7 @@ const (
 	correctSender
 	showHelp
 	showInfo
+	editStep
 )
 
 func dashboard() error {
@@ -89,6 +91,7 @@ func dashboard() error {
 		here.Dir = dir
 	}
 	d := &desk{Box: tview.NewBox(), app: tview.NewApplication(), here: here}
+	d.home, d.scope = true, globalScope
 	if d.art = loadArtwork(); d.art != nil {
 		d.app.SetAfterDrawFunc(d.art.paint)
 		defer func() { fmt.Fprint(os.Stdout, d.art.render(true)) }()
@@ -172,7 +175,7 @@ func (d *desk) refresh() {
 				loc.Dir = proc.Cwd
 			}
 		}
-		data, err := gather()
+		data, err := gatherFor("overview")
 		d.app.QueueUpdateDraw(func() {
 			d.refreshing = false
 			if err != nil {
@@ -196,6 +199,11 @@ func (d *desk) refresh() {
 				}
 				d.here = loc
 				d.path = nil
+			}
+			// The first local snapshot arrives before the other hosts. Start on
+			// the newest conversation unless the user already picked one.
+			if d.home && !d.gathered && !d.interacted {
+				d.rootKey = agentKey{}
 			}
 			d.gathered = true
 			d.data = data
@@ -308,6 +316,12 @@ func (d *desk) rebuild() {
 	if d.scope < pruneScope {
 		d.conversations(rows)
 		rows = d.entryList()
+		if d.home {
+			old = nil
+			if len(d.menus) > 0 {
+				old = []string{d.menus[0].group.target().ID}
+			}
+		}
 	}
 	for level := 0; ; level++ {
 		c := column{rows: rows, title: "CHILDREN"}
@@ -343,7 +357,7 @@ func (d *desk) rebuild() {
 		d.scrollID = current
 		d.scroll = 0
 	}
-	if d.mode == browse {
+	if d.mode == browse && !d.home {
 		if d.editor.GetText() != d.preview() {
 			d.editor.SetText(d.preview(), false)
 		}
@@ -464,6 +478,10 @@ func (d *desk) jump(e entry, op string) {
 			return
 		}
 		if d.data.Missing[e.ID] {
+			if d.home {
+				d.status = "Folder missing · l to review saved history"
+				return
+			}
 			d.askDelete(e, false)
 			return
 		}
@@ -482,7 +500,8 @@ func (d *desk) jump(e entry, op string) {
 		d.status = "Cannot identify the active Rex client"
 		return
 	}
-	result, err := call(e.AtPlace.Host, request{Op: op, ID: e.ID, Client: client})
+	focusOnly := d.home && (len(d.menus) == 0 || d.menus[0].group.match == nil)
+	result, err := call(e.AtPlace.Host, request{Op: op, ID: e.ID, Client: client, FocusOnly: focusOnly})
 	if err != nil {
 		d.status = err.Error()
 		return
@@ -490,7 +509,7 @@ func (d *desk) jump(e entry, op string) {
 	d.status = "Opened in Rex"
 	if result.Scrolled {
 		d.status = "Opened at prompt"
-	} else if op == "jump" && e.Harness != "" {
+	} else if op == "jump" && e.Harness != "" && !focusOnly {
 		d.status = "Opened pane · prompt position unavailable"
 	}
 	if op != "jump" {
@@ -562,6 +581,11 @@ func (d *desk) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
 	return d.editor.InputHandler()
 }
 func (d *desk) PasteHandler() func(string, func(tview.Primitive)) {
+	if d.line != nil {
+		return func(text string, focus func(tview.Primitive)) {
+			d.line.PasteHandler()(strings.Join(strings.Fields(text), " "), focus)
+		}
+	}
 	if d.mode == edit {
 		return d.editor.PasteHandler()
 	}
@@ -573,6 +597,21 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		c = 0
 	}
 	d.status = ""
+	if d.mode != browse && !d.gathered && d.app != nil {
+		// A modal may have interrupted the initial cross-host load.
+		defer func() {
+			if d.mode == browse {
+				d.refresh()
+			}
+		}()
+	}
+	if d.line != nil {
+		d.lineKey(ev)
+		return nil
+	}
+	if d.home && d.mode == browse && d.resumeKey(k, c) {
+		return nil
+	}
 	e := d.current()
 	switch d.mode {
 	case edit:
@@ -652,6 +691,8 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		case d.linking != "" && (k == tcell.KeyEscape || c == 'q'):
 			d.linking = ""
 			d.rebuild()
+		case k == tcell.KeyEscape && !d.home:
+			d.goHome()
 		case c == 'q' || k == tcell.KeyEscape || k == tcell.KeyCtrlC:
 			d.app.Stop()
 		case k == tcell.KeyTab && d.scope < pruneScope:
@@ -672,7 +713,9 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 				d.move(n)
 			}
 		case c == 'h' || k == tcell.KeyLeft:
-			if d.scope < pruneScope {
+			if d.scope < pruneScope && !d.inList && d.focus == 0 && d.linking == "" {
+				d.goHome()
+			} else if d.scope < pruneScope {
 				d.left()
 			} else if len(d.path) > 1 {
 				d.path = d.path[:len(d.path)-1]

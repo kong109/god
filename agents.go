@@ -15,6 +15,7 @@ type agentKey struct {
 type agentGroup struct {
 	agent, latest  entry
 	prompts, notes []entry
+	match          *entry
 }
 
 func (e entry) groupKey() agentKey {
@@ -110,15 +111,22 @@ func (d *desk) conversations(roots []entry) {
 		owner := noteOwner(e, byID)
 		key := owner.groupKey()
 		if scoped[key] == nil {
-			if key == d.rootKey {
-				d.agentPos = len(d.agents)
-			}
 			scoped[key] = &agentGroup{agent: owner}
 			d.agents = append(d.agents, scoped[key])
 		}
 		scoped[key].add(e)
 	}
 
+	if d.home {
+		d.agents = slices.DeleteFunc(d.agents, func(g *agentGroup) bool { return !d.include(g) })
+		d.menus = nil
+	}
+	for i, g := range d.agents {
+		if g.agent.groupKey() == d.rootKey {
+			d.agentPos = i
+			break
+		}
+	}
 	old := d.menus
 	d.menus = nil
 	if len(d.agents) == 0 {
@@ -132,6 +140,9 @@ func (d *desk) conversations(roots []entry) {
 		key := g.agent.groupKey()
 		visited[key] = true
 		m := agentMenu{group: g, pos: g.initial()}
+		if g.match != nil && g.match.Harness == "" {
+			m.pos = notesItem
+		}
 		seen := map[agentKey]bool{}
 		for _, e := range d.data.Entries {
 			if e.Parent == "" || e.Harness == "" {

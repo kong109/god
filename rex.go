@@ -46,6 +46,11 @@ func (c settings) host(key string) (peer, error) {
 }
 
 func rexCall(route string, input []byte, result any, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return rexContext(ctx, route, input, result, args...)
+}
+func rexContext(ctx context.Context, route string, input []byte, result any, args ...string) error {
 	path := cfg.Rex
 	if path == "" {
 		path = "rex"
@@ -53,8 +58,6 @@ func rexCall(route string, input []byte, result any, args ...string) error {
 	if route != "" {
 		args = append([]string{"-S", route, "--autostart=false"}, args...)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Stdin = bytes.NewReader(input)
 	b, err := cmd.Output()

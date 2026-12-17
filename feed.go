@@ -242,6 +242,9 @@ func (d *desk) drawFeed(s tcell.Screen, w, h int) {
 			d.mark(s, iconX, y, e.Harness, state != "")
 		}
 		meta := e.route()
+		if e.Next {
+			meta = "next step"
+		}
 		if e.Harness == "" && e.Parent != "" {
 			meta = "annotation"
 		}

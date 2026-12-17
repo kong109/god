@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,6 +109,15 @@ func TestPruneCheckoutClassification(t *testing.T) {
 	}
 	t.Setenv("GIT_DIR", filepath.Join(primary, ".git"))
 	t.Setenv("GIT_WORK_TREE", primary)
+	if w := checkout(context.Background(), filepath.Join(primary, "sub")); w.Project != "primary" || w.Tree != "" || w.Branch == "" || w.Subject != "seed" {
+		t.Fatalf("nested checkout context %+v", w)
+	}
+	if w := checkout(context.Background(), filepath.Join(linked, "sub")); w.Project != "primary" || w.Tree != "go-prune" || !strings.HasPrefix(w.Branch, "detached ") || w.Subject != "seed" {
+		t.Fatalf("detached worktree context %+v", w)
+	}
+	if w := checkout(context.Background(), root); w != (workspace{}) {
+		t.Fatalf("inherited a repository for a plain folder %+v", w)
+	}
 	for dir, want := range map[string]pruneReason{
 		primary: mainCheckout, filepath.Join(primary, "sub"): mainCheckout,
 		linked: "", filepath.Join(linked, "sub"): "", root: "", "": "", "relative": "",
