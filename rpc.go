@@ -30,6 +30,11 @@ func snapshotFor(op string) (snapshot, error) {
 		return snapshot{}, err
 	}
 	result := snapshot{Entries: j.Entries, Missing: map[string]bool{}, Paused: j.Paused}
+	// Apply new envelope recognition to earlier captures in memory. Leave
+	// history, explicit links and previously corrected senders untouched.
+	for i := range result.Entries {
+		result.Entries[i].classifyEnvelope()
+	}
 	ids := map[string]bool{}
 	for _, e := range j.Entries {
 		if e.pane() != "" {

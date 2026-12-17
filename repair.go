@@ -19,11 +19,7 @@ func (j *journal) repairSenders() repairs {
 			continue
 		}
 		next := *e
-		if next.Harness == "claude" {
-			if sender := claudeSender(next.Text); sender != "" {
-				next.Sender = sender
-			}
-		}
+		next.classifyEnvelope()
 		next.launch = paneOrigin(next)
 		// Active panes describe the present, not who occupied them at launch.
 		history := journal{Entries: j.Entries[:i]}

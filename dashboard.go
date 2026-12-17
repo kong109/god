@@ -287,23 +287,23 @@ func (d *desk) roots() []entry {
 	if d.all || d.scope == pruneScope || d.linking != "" {
 		return all
 	}
-	// A note on a delegated conversation belongs in that agent's Notes.
-	// Writing one doesn't turn the delegation into a personal conversation.
-	byID := make(map[string]entry, len(all))
-	personal := map[agentKey]bool{}
-	for _, e := range all {
+	// Ownership follows the conversation across tabs, panes and notes.
+	// History is newest first. A later unmarked follow-up cannot promote a
+	// worker, and a later handoff cannot demote a personal conversation.
+	byID := make(map[string]entry, len(d.data.Entries))
+	delegated := map[agentKey]bool{}
+	for _, e := range d.data.Entries {
 		byID[e.ID] = e
 		if e.Harness != "" {
 			key := e.groupKey()
-			personal[key] = personal[key] || (e.Sender == "" && e.Parent == "")
+			if _, seen := delegated[key]; !seen || e.Sender != "system" {
+				delegated[key] = e.Sender != "" || e.Parent != ""
+			}
 		}
 	}
 	for _, e := range all {
 		owner := noteOwner(e, byID)
-		if owner.Sender != "" || owner.Parent != "" {
-			continue
-		}
-		if direct, known := personal[owner.groupKey()]; owner.NoteAgent != "" && known && !direct {
+		if owner.Sender != "" || owner.Parent != "" || delegated[owner.groupKey()] {
 			continue
 		}
 		mine = append(mine, e)

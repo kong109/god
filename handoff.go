@@ -6,9 +6,31 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
+
+// Recognize only structured launch envelopes. A generated brief names no
+// sender. Never open that path or infer a parent from the folder or time.
+var generatedBrief = regexp.MustCompile(`^Read and follow the instructions in \.lane/brief-[0-9]{8}T[0-9]{9}Z-[0-9]+-[0-9a-f]{16}\.md\.$`)
+var workerKickoff = regexp.MustCompile(`^Read (?:[a-zA-Z]:)?[/\\][^\r\n]*[/\\]poteto-mode[/\\]worker\.md before anything else\.(?:\s|$)`)
+
+func (e *entry) classifyEnvelope() {
+	if e.Harness == "" || e.Revision != 0 || e.Parent != "" || (e.Sender != "" && e.Sender != "?") {
+		return
+	}
+	if e.Harness == "claude" {
+		if sender := claudeSender(e.Text); sender != "" {
+			e.Sender = sender
+			return
+		}
+	}
+	text := strings.TrimSpace(e.Text)
+	if generatedBrief.MatchString(text) || workerKickoff.MatchString(text) || launcherRun(text) != "" {
+		e.Sender = "?"
+	}
+}
 
 // A pane launcher may start a harness with a brief as the initial argument,
 // bypassing tracked sends. Its short-lived state identifies both Rex blocks.

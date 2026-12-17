@@ -61,7 +61,9 @@ Each row identifies an agent conversation by project, time and a short identifie
 
 Select **Prompts** or **Notes** to see that list in the content pane. Beneath those choices, **Contacted** lists the conversations the agent sent work to. Selecting one opens its own menu, recursively. On narrow screens the root stays pinned and the middle columns follow the selection.
 
-**Mine** shows personal conversations and independent notes in the current scope. **a** reveals all inputs. A **›** beside a prompt marks a handoff or annotation. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
+**Mine** shows conversations whose first recorded request came from you, plus independent notes in the current scope. A follow-up or a note on a delegated conversation stays with that conversation under **Contacted**. The opener is checked across tabs and panes, skipping system notifications. Press **a** to see all inputs, including launches with no verified parent.
+
+A **›** beside a prompt marks a handoff or annotation. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
 
 ### History controls
 
@@ -205,6 +207,8 @@ god-notes reopen ENTRY_ID [HOST]
 The receiver matches the target block and prompt digest for two minutes. A tracking ID confirms submission to Rex. The receiving hook creates the child entry. Direct terminal pastes and ordinary Rex sends can look identical to typing. Use a tracked send to preserve the parent, or correct the sender with **s**. Conversation hints from harnesses can also link a child to the most recent matching parent prompt.
 
 ### Pane launches
+
+God recognizes the timestamped `.lane/brief-…` launch instruction and the Poteto worker kickoff from their message formats alone. It never opens those files or requires the launcher to be installed. If there is no verified sender, the opening request appears under **All inputs** with **?**. To correct a misclassified conversation, open its first request in History and press **s** then **m** for your own request, or **s** then **p** to link it to its parent.
 
 When a Pstack worker starts in Rex with the standard brief prompt, the receiving hook checks its temporary launch metadata. It verifies the worker pane and uses the latest captured prompt on the parent block at launch time. Explicit tracked sends take priority. The hook accepts the default or configured metadata directory and custom directories under your home. It never opens the brief or runs the launcher. A retry after cleanup can reuse a verified link for the same run, block and conversation. No Pstack installation is required.
 

@@ -2,7 +2,7 @@
 
 The standalone dashboard uses its own hooks for Codex, Antigravity, Claude Code, Pi, OMP and OpenCode. It has no dependency on another dashboard. The first deployment covers four user accounts. Capture new submissions inside Rex, preserve older directory notebooks and leave native transcripts alone.
 
-- Start with a row for each conversation addressed by the user, plus independent notes in this tab. Switch to the invoking pane or Global, and toggle all incoming requests. A delegated pane with no personal prompts shows incoming work.
+- Start with conversations the user initiated and independent notes across hosts. The first recorded request establishes ownership even when a later prompt or note arrives in a different pane or tab. A system notification does not establish ownership. All inputs includes unverified launches, and a delegated pane with no personal prompts shows incoming work.
 - Show sender, time and receiver. Leave the sender space empty for a personal prompt. Mark ambiguous sources and allow corrections. A tracked send through Rex links the request to its parent.
 - Keep a menu for each selected conversation. List Prompts and Notes above its distinct contacted agents. Selecting a contacted agent opens another menu. Avoid repeating ancestors on the same path. The content pane shows the selected list, newest first. Conversation notes belong to the agent and annotations retain their exact parent ID.
 - Active entries stay active until explicitly completed. People and agents can update an individual entry. Completion is reversible and independent of pane lifetime.

@@ -67,11 +67,7 @@ func decodePrompt(h string, v map[string]any, loc location) (entry, string) {
 		e.Sender = "?"
 	}
 	if parent == "" && (e.Sender == "" || e.Sender == "?") {
-		if h == "claude" {
-			if sender := claudeSender(prompt); sender != "" {
-				e.Sender = sender
-			}
-		}
+		e.classifyEnvelope()
 		e.launch = paneOrigin(e)
 	}
 	return e, parent
