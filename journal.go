@@ -29,6 +29,7 @@ type entry struct {
 	At                      time.Time
 	AtPlace                 location
 	Harness, Thread, Sender string
+	NoteAgent               string `json:",omitempty"`
 	Text                    string
 	Complete                bool
 	Revision                int
@@ -45,7 +46,7 @@ func (e entry) pane() string {
 	return e.AtPlace.Block
 }
 func (e entry) sameThread(other entry) bool {
-	return e.Thread != "" && e.Thread == other.Thread && e.Harness == other.Harness && e.AtPlace.Host == other.AtPlace.Host
+	return e.Thread != "" && e.groupKey() == other.groupKey()
 }
 
 type pending struct {

@@ -37,30 +37,40 @@ func (c column) selected() entry {
 
 type desk struct {
 	*tview.Box
-	art                *artwork
-	app                *tview.Application
-	editor             *tview.TextArea
-	here               location
-	version            int
-	showOriginal       bool
-	gathered, incoming bool
-	legacyPath         []string
-	legacyScopeFrom    scope
-	data               snapshot
-	scope              scope
-	all, thread        bool
-	hidden             int
-	path               []string
-	cols               []column
-	mode               mode
-	draft              entry
-	pending            []entry
-	closed             closedPlan
-	linking            string
-	status             string
-	refreshing         bool
-	legacy             []entry
-	old                store
+	art                          *artwork
+	app                          *tview.Application
+	editor                       *tview.TextArea
+	here                         location
+	version                      int
+	showOriginal                 bool
+	gathered, incoming           bool
+	legacyPath                   []string
+	legacyScopeFrom              scope
+	data                         snapshot
+	scope                        scope
+	all, thread                  bool
+	hidden                       int
+	path                         []string
+	cols                         []column
+	agents                       []*agentGroup
+	menus                        []agentMenu
+	focus                        int
+	onlyFrom                     string
+	onlyAgent                    agentKey
+	agentPos                     int
+	rootKey                      agentKey
+	inList                       bool
+	scroll, scrollMax, pageLines int
+	scrollID                     string
+	mode                         mode
+	draft                        entry
+	pending                      []entry
+	closed                       closedPlan
+	linking                      string
+	status                       string
+	refreshing                   bool
+	legacy                       []entry
+	old                          store
 }
 
 const (
@@ -216,12 +226,33 @@ func (d *desk) roots() []entry {
 			}
 		}
 		all = append(all, e)
-		if e.Sender == "" && e.Parent == "" {
-			mine = append(mine, e)
+	}
+	if d.all || d.scope == pruneScope || d.linking != "" {
+		return all
+	}
+	// A note on a delegated conversation belongs in that agent's Notes.
+	// Writing one doesn't turn the delegation into a personal conversation.
+	byID := make(map[string]entry, len(all))
+	personal := map[agentKey]bool{}
+	for _, e := range all {
+		byID[e.ID] = e
+		if e.Harness != "" {
+			key := e.groupKey()
+			personal[key] = personal[key] || (e.Sender == "" && e.Parent == "")
 		}
 	}
-	d.incoming = d.scope == paneScope && !d.all && len(mine) == 0 && len(all) > 0
-	if d.all || d.scope == pruneScope || d.linking != "" || d.incoming {
+	for _, e := range all {
+		owner := noteOwner(e, byID)
+		if owner.Sender != "" || owner.Parent != "" {
+			continue
+		}
+		if direct, known := personal[owner.groupKey()]; owner.NoteAgent != "" && known && !direct {
+			continue
+		}
+		mine = append(mine, e)
+	}
+	d.incoming = d.scope == paneScope && len(mine) == 0 && len(all) > 0
+	if d.incoming {
 		return all
 	}
 	d.hidden = len(all) - len(mine)
@@ -274,6 +305,10 @@ func (d *desk) rebuild() {
 	d.path = nil
 	d.cols = nil
 	rows := d.roots()
+	if d.scope < pruneScope {
+		d.conversations(rows)
+		rows = d.entryList()
+	}
 	for level := 0; ; level++ {
 		c := column{rows: rows, title: "CHILDREN"}
 		if level == 0 {
@@ -296,10 +331,17 @@ func (d *desk) rebuild() {
 			break
 		}
 		d.path = append(d.path, e.ID)
+		if d.scope < pruneScope {
+			break
+		}
 		rows = d.children(e)
 		if len(rows) == 0 {
 			break
 		}
+	}
+	if current := d.current().ID; current != d.scrollID {
+		d.scrollID = current
+		d.scroll = 0
 	}
 	if d.mode == browse {
 		if d.editor.GetText() != d.preview() {
@@ -307,8 +349,9 @@ func (d *desk) rebuild() {
 		}
 	}
 }
-func (d *desk) preview() string {
-	e := d.current()
+func (d *desk) preview() string { return d.displayText(d.current()) }
+
+func (d *desk) displayText(e entry) string {
 	if e.Summary != "" && !d.showOriginal {
 		return e.Summary
 	}
@@ -385,13 +428,23 @@ func (d *desk) save() {
 		e.ID = r.ID
 		e.At = time.Now()
 		d.data.Entries = append([]entry{e}, d.data.Entries...)
-		if e.Parent == "" {
+		if e.Parent == "" && e.NoteAgent == "" && d.scope < pruneScope {
+			d.rootKey = e.groupKey()
+			d.menus = nil
+			d.focus = 1
+			d.path = []string{e.ID}
+		} else if d.scope < pruneScope && len(d.menus) > 0 {
+			d.focus = len(d.menus)
+			d.menus[d.focus-1].pos = notesItem
+			d.path = []string{e.ID}
+		} else if e.Parent == "" {
 			d.path = []string{e.ID}
 		} else {
 			d.path = append(d.path, e.ID)
 		}
 	}
 	d.mode = browse
+	d.inList = true
 	d.editor.Blur()
 	d.rebuild()
 	d.status = "Saved"
@@ -590,6 +643,7 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 		switch {
 		case c == ' ' && e.Summary != "":
 			d.showOriginal = !d.showOriginal
+			d.scroll = 0
 			d.rebuild()
 		case c == 'i' && e.ID != "":
 			d.mode = showInfo
@@ -600,22 +654,46 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 			d.rebuild()
 		case c == 'q' || k == tcell.KeyEscape || k == tcell.KeyCtrlC:
 			d.app.Stop()
-		case c == 'j' || k == tcell.KeyDown:
-			d.move(1)
-		case c == 'k' || k == tcell.KeyUp:
-			d.move(-1)
+		case k == tcell.KeyTab && d.scope < pruneScope:
+			if d.inList {
+				d.focus = 0
+				d.inList = false
+			} else {
+				d.right()
+			}
+		case c == 'j' || k == tcell.KeyDown || c == 'k' || k == tcell.KeyUp:
+			n := 1
+			if c == 'k' || k == tcell.KeyUp {
+				n = -1
+			}
+			if d.scope < pruneScope && !d.inList {
+				d.moveMenu(n)
+			} else {
+				d.move(n)
+			}
 		case c == 'h' || k == tcell.KeyLeft:
-			if len(d.path) > 1 {
+			if d.scope < pruneScope {
+				d.left()
+			} else if len(d.path) > 1 {
 				d.path = d.path[:len(d.path)-1]
 				d.rebuild()
 			}
 		case c == 'l' || k == tcell.KeyRight:
-			if len(d.cols) > len(d.path) && len(d.path) > 0 {
+			if d.scope < pruneScope {
+				d.right()
+			} else if len(d.cols) > len(d.path) && len(d.path) > 0 {
 				d.path = append(d.path, d.cols[len(d.path)].selected().ID)
 				d.rebuild()
 			}
 		case k == tcell.KeyPgUp || k == tcell.KeyPgDn || k == tcell.KeyCtrlF || k == tcell.KeyCtrlB:
-			return ev
+			if d.scope >= pruneScope {
+				return ev
+			}
+			n := max(1, d.pageLines-1)
+			if k == tcell.KeyPgUp || k == tcell.KeyCtrlB {
+				n = -n
+			}
+			d.scroll = max(0, min(d.scroll+n, d.scrollMax))
 		case c == 't':
 			d.reset(tabScope)
 		case c == 'p':
@@ -626,10 +704,21 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 			d.all = !d.all
 			d.rebuild()
 		case c == 'b':
-			d.thread = !d.thread
+			if d.scope >= pruneScope {
+				d.thread = !d.thread
+			} else if d.onlyFrom != "" {
+				d.onlyFrom = ""
+			} else if e.Harness != "" {
+				d.onlyFrom = e.ID
+				d.onlyAgent = e.groupKey()
+				d.focus = len(d.menus)
+				d.inList = false
+			}
 			d.rebuild()
 		case c == 'r':
 			d.refresh()
+		case k == tcell.KeyEnter && d.scope < pruneScope && !d.inList:
+			d.right()
 		case k == tcell.KeyEnter && d.linking != "":
 			d.link(e)
 		case c == 'v' && d.scope != legacyScope:
@@ -661,11 +750,16 @@ func (d *desk) key(ev *tcell.EventKey) *tcell.EventKey {
 			d.reset(pruneScope)
 		case c == 'D' && d.scope == pruneScope:
 			d.askDelete(e, true)
-		case c == 'n':
+		case c == 'N':
 			if d.scope == pruneScope {
 				d.reset(tabScope)
 			}
 			d.begin(entry{AtPlace: d.here})
+		case c == 'n':
+			if d.scope == pruneScope {
+				d.reset(tabScope)
+			}
+			d.begin(d.newNote())
 		case e.ID == "":
 			return nil
 		case c == 'm':

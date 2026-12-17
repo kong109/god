@@ -2,32 +2,37 @@
 
 A standalone Rex dashboard for prompts, handoffs and notes. Type `/god` in your shell or press **⇧⌘J** in Rex. The shortcut opens one floating dashboard in the current tab. Press it again to minimize, then again to restore your draft and use the invoking pane as the pane filter.
 
-The first column starts with your prompts and independent notes in the tab, newest first. Each selected row opens a column for its handoffs and annotations. The right side shows the full prompt or editable note.
+The first column lists conversations by latest activity. Each row shows the agent, project, time and a short identifier. The same harness can appear several times. A conversation follows a resumed agent to its new block. If a harness supplies no conversation ID, the dashboard groups its entries by pane.
 
 ```text
- /god     local   Mine   Prompt
- TAB  2                │ CHILDREN  2           │ ACTIVE · codex
-                       │                       │
-▌○   12/16 09:14:22 ⬡  │ ○ ⬡ 12/16 09:15:03 π  │ Check why the first run is slow.
- ✓   12/15 17:50:46 ✎  │ ✓   12/16 09:14:51 ✎  │
+ /god    local   Mine   Conversation
+ AGENTS 2 · TAB     │ Codex         │ › Claude · 2  │ PROMPTS  1/2
+                    │               │               │
+▌⬡  Codex · god     │ Prompts     4 │▌Prompts     2 │ ▌○ ⬡ 12/16 09:14:22 ✳
+  12/16 09:14 f07ab │ Notes       1 │ Notes       0 │   Check why the first run is slow.
+ ✳  Claude · web    │               │               │
+  12/15 17:50 708ac │ CONTACTED 1   │ CONTACTED 1   │  ✓ ⬡ 12/16 09:10:04 ✳
+                    │▌✳  Claude     │ π  Pi         │   Review the startup trace.
 ```
 
-The **Mine** header shows how many additional rows **a** reveals in the first column. A **›** beside a timestamp marks a branch. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
+Select **Prompts** or **Notes** to see that list in the content pane. Beneath those choices, **Contacted** lists the conversations the agent sent work to. Selecting one opens its own menu, recursively. On narrow screens the root stays pinned and the middle columns follow the selection.
+
+**Mine** starts with personal conversations and independent notes in the tab. **a** reveals all inputs. A **›** beside a prompt marks a handoff or annotation. The left icon identifies the sender. Blank means you, **?** means unknown and **⚙** marks a system notification. The right icon identifies the receiver. **⬡** Codex, **✳** Claude Code, **⋂** Antigravity, **π** Pi, **⌥** OMP, **▣** OpenCode and **✎** note.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| **j / k** or **↓ / ↑** | Select older or newer |
-| **h / l** or **← / →** | Move to the parent or into the child column |
+| **j / k** or **↓ / ↑** | Move through agents, menu choices or entries in the focused column |
+| **h / l** or **← / →** | Move one column left or right. **Tab** advances and wraps from the content pane to the first column |
 | **t / p / g** | Current tab, invoking pane or Global across enrolled hosts |
 | **a** | Toggle personal entries and all inputs. A delegated pane with no personal entries shows incoming work |
-| **b** | Switch between children of the selected prompt and children of its whole conversation |
-| **n / m / e** | New independent note, attach a note to this row, or edit a note |
+| **b** | Limit contacts to those reached from the selected prompt. Press again to restore the whole conversation |
+| **n / m / e** | Write a conversation note, annotate the selected entry, or edit a note. **N** creates an independent note in the invoking pane |
 | **Ctrl+S / Esc** | Save or go back. A changed draft offers save, discard or resume |
 | **c** | Complete or reopen just this entry |
 | **s** | Correct a prompt's sender with **m** for me, **u** for unknown or **p** to select a parent prompt and press **Enter** |
-| **Enter** | Jump to the pane and look for the original prompt. From Global, offer recovery if it closed |
+| **Enter** | Enter the next column. In the content pane, jump to the selected entry. From Global, offer recovery if it closed |
 | **Space** | Toggle originals and summaries across entries |
 | **i** | Show IDs, host, directory and full timestamp |
 | **d** | Review the selected entry and its descendants for deletion. **y** confirms, **Esc** keeps them |

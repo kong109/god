@@ -53,8 +53,8 @@ func TestDetailsToggle(t *testing.T) {
 	if d.editor.GetText() != e.Text {
 		t.Fatal("missing original")
 	}
-	d.move(1)
-	d.move(1)
+	d.moveAgent(1)
+	d.moveAgent(1)
 	d.reset(globalScope)
 	if d.editor.GetText() != other.Text {
 		t.Fatal("details did not persist through navigation")
@@ -63,7 +63,7 @@ func TestDetailsToggle(t *testing.T) {
 	if d.editor.GetText() != other.Summary {
 		t.Fatal("could not switch back from a different node")
 	}
-	d.move(-2)
+	d.moveAgent(-2)
 	if d.editor.GetText() != e.Summary {
 		t.Fatal("summary preference did not persist")
 	}

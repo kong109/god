@@ -63,23 +63,33 @@ func TestTreeScopesAndPrune(t *testing.T) {
 	n := entry{ID: "5", Parent: "3", AtPlace: c.AtPlace, Text: "a note"}
 	d := desk{editor: tview.NewTextArea(), here: l, data: snapshot{Entries: []entry{p, p2, c, c2, n}, Missing: map[string]bool{"1": true, "3": true, "5": true}}}
 	d.rebuild()
-	if len(d.cols) != 2 || len(d.cols[0].rows) != 2 || len(d.cols[1].rows) != 1 {
-		t.Fatal(d.cols)
+	if len(d.agents) != 1 || len(d.menus) != 1 || len(d.entryList()) != 2 || len(d.menus[0].contacts) != 1 {
+		t.Fatal("one root conversation, two prompts, one contacted agent expected")
 	}
-	d.key(tcell.NewEventKey(tcell.KeyRune, 'l', 0))
-	if d.current().ID != "3" || d.cols[2].selected().ID != "5" {
-		t.Fatal("nested annotation")
+	press := func(c rune) { d.key(tcell.NewEventKey(tcell.KeyRune, c, 0)) }
+	press('l')
+	press('j')
+	if d.current().ID != "" || d.menus[0].pos != notesItem {
+		t.Fatal("parent notes should be empty")
 	}
-	d.thread = true
-	d.rebuild()
-	if len(d.cols[1].rows) != 2 {
-		t.Fatal("conversation toggle")
+	press('j')
+	if len(d.menus) != 2 || d.current().ID != "3" || len(d.entryList()) != 2 {
+		t.Fatal("expected nested prompts")
+	}
+	press('l')
+	press('j')
+	if d.current().ID != "5" || len(d.entryList()) != 1 {
+		t.Fatal("expected child annotation")
+	}
+	press('l')
+	if !d.inList {
+		t.Fatal("expected focus in child notes")
 	}
 	d.reset(globalScope)
 	d.all = true
 	d.rebuild()
-	if len(d.cols[0].rows) != 5 {
-		t.Fatal("all inputs")
+	if len(d.agents) != 2 || len(d.agents[0].prompts) != 2 || len(d.agents[1].prompts) != 2 || len(d.agents[1].notes) != 1 {
+		t.Fatal("all inputs should group each conversation and its notes")
 	}
 	if !d.data.canPrune("1") || len(d.data.branch("1")) != 3 {
 		t.Fatal("prune tree")
@@ -235,13 +245,16 @@ func TestSenderVisibility(t *testing.T) {
 	if d.hidden != 1 || !d.branches()[p.ID] || d.branches()[next.ID] || d.current().route() != "me → codex" {
 		t.Fatal("missing Mine indicator")
 	}
-	d.thread = true
-	d.rebuild()
-	if !d.branches()[next.ID] || d.cols[1].selected().route() != "codex → agy" {
+	if len(d.menus[0].contacts) != 1 || d.menus[0].contacts[0].prompts[0].route() != "codex → agy" {
 		t.Fatal("missing conversation branch")
 	}
+	d.key(tcell.NewEventKey(tcell.KeyRune, 'b', 0))
+	if len(d.menus[0].contacts) != 0 {
+		t.Fatal("expected only contacts for selected prompt")
+	}
+	d.key(tcell.NewEventKey(tcell.KeyRune, 'b', 0))
 	d.key(tcell.NewEventKey(tcell.KeyRune, 'a', 0))
-	if d.hidden != 0 || len(d.cols[0].rows) != 3 {
+	if d.hidden != 0 || len(d.agents) != 2 || len(d.cols[0].rows) != 2 {
 		t.Fatal("all inputs filter")
 	}
 }

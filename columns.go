@@ -129,9 +129,9 @@ func (d *desk) Draw(s tcell.Screen) {
 	if d.incoming {
 		filters = "Incoming"
 	}
-	branch := "Prompt"
-	if d.thread {
-		branch = "Conversation"
+	branch := "Conversation"
+	if d.onlyFrom != "" || d.scope >= pruneScope && !d.thread {
+		branch = "Prompt"
 	}
 	title := fmt.Sprintf("%s   %s   %s", cfg.Local.Name, filters, branch)
 	if d.refreshing {
@@ -153,12 +153,108 @@ func (d *desk) Draw(s tcell.Screen) {
 		return
 	}
 	if d.mode == showHelp {
-		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k  older/newer     h/l  parent/child", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n new note    m annotate    e edit note", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "X prune closed · missing dirs + main", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "Space  See details / Codex summary", "Press any key to return"}
+		help := []string{"DIRECTORY & PROMPT HISTORY", "j/k select    l / Enter open    h back", "Prompts / Notes / contacted agents", "t tab    p pane    g global    a all/mine", "b prompt/conversation    v old notes", "n agent note   m annotate   e edit note", "N independent note in invoking pane", "c complete/reopen   s correct sender", "Enter jump or recover    d delete branch", "x missing worktrees    D review bulk prune", "X prune closed · missing dirs + main", "PgUp/PgDn scroll     r refresh     q quit", "Ctrl+S save    Esc cancel    i details", "Gray entries are closed, moved or missing.", "Space  See details / Codex summary", "Press any key to return"}
 		for i, line := range help {
 			printAt(s, 2, i+1, w-3, ink, line)
 		}
 		return
 	}
+	if d.scope < pruneScope {
+		d.drawFeed(s, w, h)
+	} else {
+		d.drawHistory(s, w, h)
+	}
+	e := d.current()
+	if e.ID != "" {
+		host, _ := cfg.host(e.AtPlace.Host)
+		extra := e.route() + "   " + host.Name + "  " + e.AtPlace.Dir
+		if d.scope == pruneScope {
+			if d.data.canPrune(e.ID) {
+				extra = "Eligible · " + extra
+			} else {
+				extra = "Review separately · " + extra
+			}
+		}
+		printAt(s, 1, h-3, w-2, muted, tview.Escape(extra))
+	}
+	hint := "j/k move  h/l branch  n note  m attach  c complete  Enter jump  ? help  q quit"
+	if w < 80 {
+		hint = "j/k move  h/l branch  n note  ? help"
+	}
+	sub := "t tab  p pane  g global  a all/mine  b branch  v notes  x missing  X prune all"
+	if e.Summary != "" {
+		label := "See details"
+		if d.showOriginal {
+			label = "Show summary"
+		}
+		hint = "Space " + label + "   j/k move   h/l branch   m attach   c complete   ? help"
+	}
+	if d.scope < pruneScope {
+		hint = "j/k agents   l open   n agent note   ? help   q quit"
+		if d.focus > 0 {
+			hint = "j/k select   l open   h back   n note   ? help"
+		}
+		if d.inList {
+			hint = "j/k move   Enter jump   h back   m attach   ? help"
+		}
+		if e.Summary != "" {
+			label := "Space details"
+			if d.showOriginal {
+				label = "Space summary"
+			}
+			hint = label + "   " + hint
+		}
+	}
+	if d.scope == legacyScope {
+		hint = "n copy to tab   m attach to prior selection   t back"
+		sub = "Original directory notebook · /god directory to edit"
+	}
+	if d.linking != "" {
+		hint = "Choose parent · Enter link   Esc cancel"
+	}
+	switch d.mode {
+	case edit:
+		hint = "Ctrl+S save    Esc back"
+		sub = ""
+	case confirmLeave:
+		hint = "s save   d discard   Esc resume"
+	case confirmRecovery:
+		hint = "y resume exact thread   f fresh shell   Esc cancel"
+		if _, err := resumeCommand(d.draft); err != nil {
+			hint = "f fresh shell   Esc keep"
+			sub = err.Error()
+		}
+	case confirmDelete:
+		if d.closed != nil {
+			sub = d.closed.summary()
+			hint = "Prune these entries?  y yes  Esc cancel"
+			break
+		}
+		names := []string{}
+		notes := 0
+		for _, v := range d.pending {
+			p, _ := cfg.host(v.AtPlace.Host)
+			if !slices.Contains(names, p.Name) {
+				names = append(names, p.Name)
+			}
+			if v.Harness == "" {
+				notes++
+			}
+		}
+		sub = fmt.Sprintf("%d prompts · %d notes · %s", len(d.pending)-notes, notes, strings.Join(names, ", "))
+		hint = "Delete these entries?   y yes   Esc keep"
+	case correctSender:
+		hint = "m me   u unknown   p link parent   Esc cancel"
+	}
+	if d.status != "" {
+		sub = d.status
+	}
+	printAt(s, 1, h-2, w-2, amber, tview.Escape(sub))
+	fill(s, 0, h-1, w, 1, panel)
+	printAt(s, 1, h-1, w-1, mint, hint)
+}
+
+func (d *desk) drawHistory(s tcell.Screen, w, h int) {
 	width := 23
 	if w < 64 {
 		width = 20
@@ -210,75 +306,4 @@ func (d *desk) Draw(s tcell.Screen) {
 		d.editor.SetRect(x, 4, w-x-1, h-7)
 		d.editor.Draw(s)
 	}
-	if e.ID != "" {
-		host, _ := cfg.host(e.AtPlace.Host)
-		extra := e.route() + "   " + host.Name + "  " + e.AtPlace.Dir
-		if d.scope == pruneScope {
-			if d.data.canPrune(e.ID) {
-				extra = "Eligible · " + extra
-			} else {
-				extra = "Review separately · " + extra
-			}
-		}
-		printAt(s, 1, h-3, w-2, muted, tview.Escape(extra))
-	}
-	hint := "j/k move  h/l branch  n note  m attach  c complete  Enter jump  ? help  q quit"
-	if w < 80 {
-		hint = "j/k move  h/l branch  n note  ? help"
-	}
-	sub := "t tab  p pane  g global  a all/mine  b branch  v notes  x missing  X prune all"
-	if e.Summary != "" {
-		label := "See details"
-		if d.showOriginal {
-			label = "Show summary"
-		}
-		hint = "Space " + label + "   j/k move   h/l branch   m attach   c complete   ? help"
-	}
-	if d.scope == legacyScope {
-		hint = "n copy to tab   m attach to prior selection   t back"
-		sub = "Original directory notebook · /god directory to edit"
-	}
-	if d.linking != "" {
-		hint = "Choose parent · Enter link   Esc cancel"
-	}
-	switch d.mode {
-	case edit:
-		hint = "Ctrl+S save    Esc back"
-		sub = ""
-	case confirmLeave:
-		hint = "s save   d discard   Esc resume"
-	case confirmRecovery:
-		hint = "y resume exact thread   f fresh shell   Esc cancel"
-		if _, err := resumeCommand(d.draft); err != nil {
-			hint = "f fresh shell   Esc keep"
-			sub = err.Error()
-		}
-	case confirmDelete:
-		if d.closed != nil {
-			sub = d.closed.summary()
-			hint = "Prune these entries?  y yes  Esc cancel"
-			break
-		}
-		names := []string{}
-		notes := 0
-		for _, v := range d.pending {
-			p, _ := cfg.host(v.AtPlace.Host)
-			if !slices.Contains(names, p.Name) {
-				names = append(names, p.Name)
-			}
-			if v.Harness == "" {
-				notes++
-			}
-		}
-		sub = fmt.Sprintf("%d prompts · %d notes · %s", len(d.pending)-notes, notes, strings.Join(names, ", "))
-		hint = "Delete these entries?   y yes   Esc keep"
-	case correctSender:
-		hint = "m me   u unknown   p link parent   Esc cancel"
-	}
-	if d.status != "" {
-		sub = d.status
-	}
-	printAt(s, 1, h-2, w-2, amber, tview.Escape(sub))
-	fill(s, 0, h-1, w, 1, panel)
-	printAt(s, 1, h-1, w-1, mint, hint)
 }

@@ -23,7 +23,7 @@ func conversation(host, harness, thread string) actor {
 	}
 	return actor{harness, digest("agent\x00" + host + "\x00" + harness + "\x00" + thread)}
 }
-func (e entry) actor() actor { return conversation(e.AtPlace.Host, e.Harness, e.Thread) }
+func (e entry) actor() actor { return conversation(e.AtPlace.Host, e.groupKey().harness, e.Thread) }
 func nodeKey(id string) string {
 	if id == "" {
 		return ""
